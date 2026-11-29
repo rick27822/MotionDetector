@@ -18,6 +18,8 @@ QJsonObject UiConfig::toJson() const {
             {"interpolate", interpolate},
             {"nose", nose},
             {"mirror", mirror},
+            {"adaptiveQuality", adaptiveQuality},
+            {"networkProtocol", networkProtocol},
             {"resolution", resolution},
             {"fps", fps},
             {"threads", threads},
@@ -35,6 +37,12 @@ bool UiConfig::fromJson(const QJsonObject &o, UiConfig &out, QString &error) {
     c.interpolate = o.value("interpolate").toBool(true);
     c.nose = o.value("nose").toBool(false);
     c.mirror = o.value("mirror").toBool(false);
+    c.adaptiveQuality = o.value("adaptiveQuality").toBool(true);
+    c.networkProtocol = o.value("networkProtocol").toString("WebRTC");
+    if (c.networkProtocol != "WebRTC" && c.networkProtocol != "RTSP") {
+        error = "网络摄像头协议无效";
+        return false;
+    }
     c.resolution = o.value("resolution").toString();
     c.fps = o.value("fps").toInt();
     c.threads = o.value("threads").toInt();
@@ -123,7 +131,7 @@ bool SettingsController::apply(const UiConfig &config) {
     m_state->config = validated;
     m_error.clear();
     emit m_state->configChanged();
-    emit feedback("界面样例配置已保存，重启后保留；尚未下发真实设备或模型", true);
+    emit feedback("配置已保存。采集实测值可在设备连接页查看。", true);
     return true;
 }
 DeviceController::DeviceController(AppState *s, QObject *p) : QObject(p), m_state(s) {}

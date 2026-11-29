@@ -13,9 +13,9 @@ class SettingsPage : public QWidget {
   private:
     AppState *m_state;
     SettingsController *m_controller;
-    QComboBox *m_resolution, *m_fps;
+    QComboBox *m_resolution, *m_fps, *m_protocol;
     QSpinBox *m_threads;
-    ToggleField *m_mirror;
+    ToggleField *m_mirror, *m_adaptive;
     QPushButton *m_path;
     QLabel *m_status;
     bool m_loading = false;

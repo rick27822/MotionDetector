@@ -1,6 +1,7 @@
 #pragma once
 #include "app/AppState.h"
 #include "modules/ui/controllers/Controllers.h"
+#include "modules/ui/adapters/RecordingPlayer.h"
 #include "modules/ui/widgets/ChartView.h"
 #include "modules/ui/widgets/VideoView.h"
 #include <QComboBox>
@@ -15,6 +16,7 @@ class PlaybackPage : public QWidget {
     PlaybackPage(AppState *, SessionController *, QWidget *parent = nullptr);
     VideoView *video;
     ChartView *chart;
+    void openRecording(const QString &path);
 
   protected:
     void resizeEvent(QResizeEvent *) override;
@@ -26,6 +28,11 @@ class PlaybackPage : public QWidget {
     QPushButton *m_play;
     QLabel *m_time, *m_count;
     QVBoxLayout *m_list;
+    RecordingPlayer *m_player;
+    QWidget *m_curve;
+    QLabel *m_note;
+    bool m_real = false;
+    void returnToSamples();
     void rebuild();
     void refresh();
 };

@@ -1,5 +1,37 @@
 # MotionDetecter · 动作捕捉检测系统
 
+## 当前集成版本（2026-11-29）
+
+开发分支：`codex/ui-camera-integration`。在 UI 提交 `823175a` 上整合孙梁相机分支 `7951e59` 的模块及 P1/P2/P4/P6 补丁，并补齐 Mac 设备枚举、运行路径发现、输入源切换与回放错误恢复。
+
+- P1 可选择电脑摄像头、手机扫码、RTSP 或明确标注的演示视频，保存 H.264 MP4 和逐帧索引。
+- P2 可发现本机摄像头、显示手机配对码、实际收帧尺寸和帧率，并与 P1 共用采集会话。
+- P4 可打开该模块生成的录像目录，播放、拖动、倍速，并显示源帧号及已记录的膝角。
+- P6 的采集目标、网络协议、弱网策略和默认目录保存到本机；推理设置仍待真实姿态模块接入。
+- 仍未装配 PoseEngine/ONNX，P5 仍使用明确标注的样例分析。手机、真人骨架和性能需要在最终平台联合验收。
+
+本机可双击 `output/PoseLab-Camera.app`。此包携带 Qt 依赖，**相机和回放仍使用本仓库的 Python 环境**；移动到别的电脑时需要配置环境，不能只拷贝应用包。
+
+初次配置相机运行环境（推荐 Python 3.12；仅安装到项目 `.venv`）：
+
+```sh
+python3 motiondetecter/tools/setup_camera.py
+```
+
+构建需要 Qt 6.5+ 和 OpenCV 4 的 C++ core 库（与 Python 的 opencv 包分别安装）。本机已在 `output/deps/opencv` 构建静态核心库，CMake 自动查找；其他电脑安装 OpenCV SDK 或通过 `-DOpenCV_DIR=...` 指定。当前 Mac 实测 Qt 6.11.0。
+
+```sh
+cmake -S motiondetecter -B motiondetecter/build-camera \
+  -DCMAKE_PREFIX_PATH=/opt/homebrew/opt/qt \
+  -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build motiondetecter/build-camera -j 4
+ctest --test-dir motiondetecter/build-camera --output-on-failure
+python3 motiondetecter/tools/package_macos.py \
+  --build motiondetecter/build-camera --out output/PoseLab-Camera.app --replace
+```
+
+普通 CTest 包含不需要设备的 UI 检查；设置相机环境变量后可额外运行进程、录像和配置联调检查。详细步骤、来源和验收边界见 [相机集成交接](docs/相机集成交接_2026-11-29.md)。以下内容保留阶段一和 P1 的历史说明，当前状态以本节及最新验收记录为准。
+
 源码与联调分支：`feat/chenkerui-ui-stage1`。本次在六页 UI 基础上接入陈艺夫第三周实时动作提示服务。
 
 **新增：P1 动作阶段提示、累计计次、500ms 无帧超时、停止/断线清理和新会话隔离。** 运行后点右上角“姿态回放 → 12次动作合成样例”，可直接验证主程序链路；也可以打开姿态 JSON/角度 JSONL。

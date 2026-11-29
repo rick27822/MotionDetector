@@ -1,4 +1,5 @@
 #include "mainwindow.h"
+#include "modules/ui/pages/PlaybackPage.h"
 #include "modules/ui/theme/Theme.h"
 #include <QApplication>
 #include <QCommandLineParser>
@@ -15,10 +16,10 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName("MotionDetector");
     QCoreApplication::setApplicationName("PoseLab-UI");
-    QCoreApplication::setApplicationVersion("0.1.0");
+    QCoreApplication::setApplicationVersion("0.2.0");
     ui::applyTheme(app);
     QCommandLineParser parser;
-    parser.setApplicationDescription("PoseLab · 六页 UI 与 P1 实时提示联调（支持姿态文件回放，未装配采集/推理）");
+    parser.setApplicationDescription("PoseLab · 相机采集、MP4 录制回放与姿态提示；真实推理待接入");
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addOption({"data-dir", "独立样例配置与会话目录", "directory"});
@@ -32,6 +33,7 @@ int main(int argc, char *argv[]) {
     parser.addOption({"replay", "按原始时间间隔回放姿态JSON或角度JSONL，联调P1提示", "file"});
     parser.addOption({"replay-report", "回放结束后写入JSON结果和同名PNG截图并退出", "file"});
     parser.addOption({"page", "启动页1~6", "number", "1"});
+    parser.addOption({"recording", "在 P4 打开 4.2 录制的 MP4", "file"});
     parser.process(app);
     if ((parser.isSet("replay-report") && !parser.isSet("replay")) ||
         (parser.isSet("replay") && (parser.isSet("capture") || parser.isSet("export-samples")))) {
@@ -46,6 +48,10 @@ int main(int argc, char *argv[]) {
     w.setScenario(parser.value("scenario"));
     w.navigate(static_cast<ui::PageId>(qBound(1, parser.value("page").toInt(), 6) - 1));
     w.show();
+    if (parser.isSet("recording")) {
+        w.navigate(ui::PageId::Playback);
+        w.findChild<ui::PlaybackPage *>()->openRecording(parser.value("recording"));
+    }
     if (parser.isSet("replay")) {
         if (parser.isSet("replay-report")) {
             QObject::connect(w.replay(), &ui::PoseReplay::finished, &w, [&] {

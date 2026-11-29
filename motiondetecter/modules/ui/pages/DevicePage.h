@@ -5,10 +5,11 @@
 #include <QPushButton>
 #include <QWidget>
 namespace ui {
+class RealtimePage;
 class DevicePage : public QWidget {
     Q_OBJECT
   public:
-    DevicePage(AppState *, DeviceController *, QWidget *parent = nullptr);
+    DevicePage(AppState *, DeviceController *, RealtimePage *, QWidget *parent = nullptr);
 
   private:
     AppState *m_state;

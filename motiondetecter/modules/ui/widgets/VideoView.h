@@ -19,6 +19,9 @@ class VideoView : public QWidget {
     QPointF mapPoint(const QPointF &) const;
     void setCover(bool cover);
     void setReferenceImageEnabled(bool enabled);
+    void setCameraMode(bool enabled);
+    void showCameraImage(const QImage &image, bool qr = false);
+    void showCameraStatus(const QString &message);
 
   protected:
     void paintEvent(QPaintEvent *) override;
@@ -26,6 +29,9 @@ class VideoView : public QWidget {
 
   private:
     QImage m_image;
+    QImage m_cameraImage;
+    QString m_cameraStatus;
+    bool m_cameraMode = false, m_qr = false;
     QString m_sourceNote;
     core::PoseResult m_pose;
     bool m_reference = true;

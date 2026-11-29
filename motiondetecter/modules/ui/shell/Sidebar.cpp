@@ -67,9 +67,16 @@ Sidebar::Sidebar(AppState *state, QWidget *parent) : QWidget(parent), m_state(st
                                              : "前往设备连接页开始");
         if (m_state->realtimeInput)
             m_detail->setText(m_state->connected ? "姿态输入 · 无对应视频" : "等待重新绑定姿态输入");
+        if (m_state->cameraInput) {
+            m_device->setText((m_state->cameraStreaming ? "<font color='#00E676'>●</font> "
+                                                       : "<font color='#71717A'>●</font> ") +
+                             m_state->cameraName.toHtmlEscaped());
+            m_detail->setText(m_state->cameraDetail);
+        }
     };
     connect(state, &AppState::deviceChanged, this, refresh);
     connect(state, &AppState::configChanged, this, refresh);
+    connect(state, &AppState::cameraChanged, this, refresh);
     refresh();
     setCurrent(PageId::Realtime);
 }

@@ -19,6 +19,19 @@ QString RealtimeController::sessionId() const {
     QMutexLocker lock(&m_mutex);
     return m_token;
 }
+void RealtimeController::releaseInput() {
+    Q_ASSERT(QThread::currentThread() == thread());
+    if (!m_enabled) return;
+    m_state->detecting = false;
+    m_state->connected = false;
+    synchronize();
+    m_enabled = false;
+    m_state->realtimeInput = false;
+    m_sourceName.clear();
+    emit changed();
+    emit m_state->deviceChanged();
+    emit m_state->detectionChanged();
+}
 quint64 RealtimeController::droppedFrames() const {
     QMutexLocker lock(&m_mutex);
     return m_dropped;
@@ -174,6 +187,7 @@ void RealtimeController::accept(const core::PoseResult &pose, const QString &tok
         r.message = "姿态帧等待过久，请检查输入负载";
         clearPose();
     }
+    if (m_pose.detected && !stale) emit poseAccepted(m_pose);
     publish(r, true);
     if (r.repCompleted)
         emit repCompleted(token, r.completedReps);

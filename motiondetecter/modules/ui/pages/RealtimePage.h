@@ -1,5 +1,6 @@
 #pragma once
 #include "app/AppState.h"
+#include "modules/ui/adapters/CameraStream.h"
 #include "modules/ui/controllers/Controllers.h"
 #include "modules/ui/widgets/VideoView.h"
 #include "modules/ui/controllers/RealtimeController.h"
@@ -14,6 +15,16 @@ class RealtimePage : public QWidget {
   public:
     RealtimePage(AppState *, DetectionController *, RealtimeController *, QWidget *parent = nullptr);
     VideoView *video;
+    CameraStream *camera;
+    void connectCamera(bool phone, int deviceIndex = 0);
+    void disconnectCamera();
+    bool cameraSelected() const { return m_sampleIndex < -1; }
+    void selectPoseOnly();
+  signals:
+    void sourceChangeRequested(bool cameraInput);
+    void cameraModeChanged(bool live);
+    void captureSourceChanged(const QString &source);
+    void openRecordingRequested(const QString &path);
 
   private:
     AppState *m_state;
@@ -26,6 +37,17 @@ class RealtimePage : public QWidget {
     QVector<QPair<core::JointAngle, QLabel *>> m_angleValues;
     QVector<core::PoseResult> m_samples;
     int m_sampleIndex = -1;
+    int m_pcIndex = 0;
+    bool m_started = false;
+    bool m_cameraFrame = false, m_recordingCamera = false, m_recordPending = false;
+    QLabel *m_recordResult;
+    QString m_phoneHost, m_captureSession;
+    QImage m_pairing;
+    QWidget *m_hintCard;
+    qint64 m_frameId = -1, m_frameTime = -1;
+    void toggleCamera();
+    void applyCaptureSettings();
+    void refreshRecordButton();
     void refresh();
 };
 } // namespace ui

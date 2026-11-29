@@ -1,0 +1,32 @@
+test_complete_protocol_and_standalone_import (test_contract.ContractTests.test_complete_protocol_and_standalone_import) ... ok
+test_empty_video_reports_error_instead_of_normal_eof (test_contract.ContractTests.test_empty_video_reports_error_instead_of_normal_eof) ... ok
+test_export_chinese_path_and_no_partial_snapshot_on_failure (test_contract.ContractTests.test_export_chinese_path_and_no_partial_snapshot_on_failure) ... ok
+test_inflight_config_and_stale_external_frame (test_contract.ContractTests.test_inflight_config_and_stale_external_frame) ... ok
+test_read_validation_and_result_states (test_contract.ContractTests.test_read_validation_and_result_states) ... ok
+test_reject_bad_config_without_interrupting_session (test_contract.ContractTests.test_reject_bad_config_without_interrupting_session) ... ok
+test_source_copy_padding_metadata_and_coordinate_mapping (test_contract.ContractTests.test_source_copy_padding_metadata_and_coordinate_mapping) ... ok
+test_stop_and_disconnect_wake_blocked_reader (test_contract.ContractTests.test_stop_and_disconnect_wake_blocked_reader) ... ok
+test_stop_during_camera_read_cannot_overwrite_idle_state (test_contract.ContractTests.test_stop_during_camera_read_cannot_overwrite_idle_state) ... ok
+test_actual_video_file_decodes_and_reaches_eof (test_core.LifecycleTests.test_actual_video_file_decodes_and_reaches_eof) ... ok
+test_camera_open_failure_releases_handle (test_core.LifecycleTests.test_camera_open_failure_releases_handle) ... ok
+test_demo_stop_restart_discards_old_frames (test_core.LifecycleTests.test_demo_stop_restart_discards_old_frames) ... ok
+test_external_rejects_late_old_session (test_core.LifecycleTests.test_external_rejects_late_old_session) ... ok
+test_live_config_changes_next_frame (test_core.LifecycleTests.test_live_config_changes_next_frame) ... ok
+test_invalid_data_and_config (test_core.PreprocessingTests.test_invalid_data_and_config) ... ok
+test_letterbox_preserves_shape_and_maps_pixel_centers (test_core.PreprocessingTests.test_letterbox_preserves_shape_and_maps_pixel_centers) ... ok
+test_rgb_gray_and_normalization (test_core.PreprocessingTests.test_rgb_gray_and_normalization) ... ok
+test_rotation_mirror_matches_actual_marker_pixels (test_core.PreprocessingTests.test_rotation_mirror_matches_actual_marker_pixels) ... ok
+test_malformed_requests_leave_receiver_usable (test_phone.PhoneIntegrationTests.test_malformed_requests_leave_receiver_usable) ... ok
+test_pairing_video_disconnect_and_reconnect (test_phone.PhoneIntegrationTests.test_pairing_video_disconnect_and_reconnect) ... ok
+test_same_server_can_restart_with_fresh_pairing (test_phone.PhoneIntegrationTests.test_same_server_can_restart_with_fresh_pairing) ... ok
+test_damaged_index_is_rejected (test_playback.PlaybackTests.test_damaged_index_is_rejected) ... ok
+test_recorded_angles_follow_source_frame_after_seek (test_playback.PlaybackTests.test_recorded_angles_follow_source_frame_after_seek) ... ok
+test_seek_decodes_indexed_pixels (test_playback.PlaybackTests.test_seek_decodes_indexed_pixels) ... ok
+test_capture_required_and_no_overwrite (test_recording.RecordingTests.test_capture_required_and_no_overwrite) ... ok
+test_mp4_pts_metadata_and_reconnect (test_recording.RecordingTests.test_mp4_pts_metadata_and_reconnect) ... ok
+test_overload_finishes_a_contiguous_prefix (test_recording.RecordingTests.test_overload_finishes_a_contiguous_prefix) ... ok
+
+----------------------------------------------------------------------
+Ran 27 tests in 1.881s
+
+OK

@@ -1,12 +1,18 @@
 cmake_minimum_required(VERSION 3.21)
-project(motiondetecter VERSION 0.1.0 LANGUAGES CXX)
+project(motiondetecter VERSION 0.2.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network)
 qt_standard_project_setup()
 # Layouts are built in C++ to share the same widgets and support deterministic UI tests.
 set(CMAKE_AUTOUIC OFF)
 set(CMAKE_AUTORCC ON)
+if(APPLE)
+    # Make the local core-only SDK discoverable without changing global packages.
+    list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../output/deps/opencv")
+endif()
+set(POSELAB_CAMERA_NATIVE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../modules/camera/native" CACHE PATH "4.2 camera native sources")
+add_subdirectory("${POSELAB_CAMERA_NATIVE_DIR}" camera_native)
 add_library(motion_ui STATIC
     core/types.cpp core/types.h
     modules/pose/SkeletonPainter.cpp modules/pose/SkeletonPainter.h
@@ -16,6 +22,8 @@ add_library(motion_ui STATIC
     modules/ui/widgets/VideoView.cpp modules/ui/widgets/VideoView.h
     modules/ui/widgets/ChartView.cpp modules/ui/widgets/ChartView.h
     modules/ui/adapters/PoseSampleReader.cpp modules/ui/adapters/PoseSampleReader.h
+    modules/ui/adapters/CameraStream.cpp modules/ui/adapters/CameraStream.h
+    modules/ui/adapters/RecordingPlayer.cpp modules/ui/adapters/RecordingPlayer.h
     modules/ui/adapters/AnalysisM0Adapter.cpp modules/ui/adapters/AnalysisM0Adapter.h
     modules/ui/controllers/RealtimeController.cpp modules/ui/controllers/RealtimeController.h
     modules/ui/adapters/PoseReplay.cpp modules/ui/adapters/PoseReplay.h
@@ -30,13 +38,17 @@ add_library(motion_ui STATIC
     mainwindow.cpp mainwindow.h
     modules/ui/resources/ui.qrc)
 target_include_directories(motion_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(motion_ui PUBLIC Qt6::Core Qt6::Gui Qt6::Widgets)
+target_link_libraries(motion_ui PUBLIC PoseLabCamera Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
 qt_add_executable(motiondetecter MACOSX_BUNDLE WIN32 main.cpp)
 target_link_libraries(motiondetecter PRIVATE motion_ui)
 set_target_properties(motiondetecter PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME PoseLab
     MACOSX_BUNDLE_GUI_IDENTIFIER cn.motiondetecter.poselab.ui
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})
+if(APPLE)
+    set_target_properties(motiondetecter PROPERTIES
+        MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/app/Info.plist.in")
+endif()
 include(CTest)
 if(BUILD_TESTING)
     find_package(Qt6 REQUIRED COMPONENTS Test)

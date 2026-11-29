@@ -51,7 +51,7 @@ class DetectionController : public QObject {
     Q_OBJECT
   public:
     explicit DetectionController(AppState *, QObject *parent = nullptr);
-    void setRealtimeMode() { m_realtimeMode = true; }
+    void setRealtimeMode(bool enabled = true) { m_realtimeMode = enabled; }
     bool realtimeMode() const { return m_realtimeMode; }
     void toggleDetection();
     void toggleRecording();

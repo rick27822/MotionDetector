@@ -1,0 +1,2 @@
+2026-11-29 20:57:15.281 motiondetecter[99640:66831902] WARNING: AVCaptureDeviceTypeExternal is deprecated for Continuity Cameras. Please use AVCaptureDeviceTypeContinuityCamera and add NSCameraUseContinuityCameraDeviceType to your Info.plist.
+P1 replay: 12 reps; /Users/cherry/Desktop/project/motionDetecter/output/camera-packaged-replay.json

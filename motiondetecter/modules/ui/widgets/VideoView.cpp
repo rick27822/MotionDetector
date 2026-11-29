@@ -78,6 +78,22 @@ void VideoView::setCover(bool c) {
     m_cover = c;
     update();
 }
+void VideoView::setCameraMode(bool enabled) {
+    m_cameraMode = enabled;
+    setAccessibleName(enabled ? "实时摄像头画面" : "姿态样例画面");
+    showCameraStatus({});
+}
+void VideoView::showCameraImage(const QImage &image, bool qr) {
+    m_cameraImage = image;
+    m_qr = qr;
+    if (!m_playback) m_pose = {};
+    update();
+}
+void VideoView::showCameraStatus(const QString &message) {
+    m_cameraImage = {};
+    m_cameraStatus = message;
+    update();
+}
 QRectF VideoView::imageRect() const {
     if (m_image.isNull())
         return {};
@@ -100,21 +116,38 @@ void VideoView::paintEvent(QPaintEvent *) {
     QPainterPath clip;
     clip.addRoundedRect(rect(), m_playback ? 14 : 0, m_playback ? 14 : 0);
     p.setClipPath(clip);
-    if (!m_available) {
+    QRectF r;
+    if (m_cameraMode) {
+        if (m_cameraImage.isNull()) {
+            p.setPen(Qt::white);
+            p.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, m_cameraStatus);
+            return;
+        } else {
+            QSize size = m_cameraImage.size();
+            if (!m_qr || size.width() > width() || size.height() > height())
+                size.scale(this->size(), !m_qr && m_cover ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio);
+            r = QRect(QPoint((width()-size.width())/2, (height()-size.height())/2), size);
+            p.save();
+            if (!m_qr && m_mirror) { p.translate(width(), 0); p.scale(-1, 1); }
+            p.drawImage(r, m_cameraImage);
+            p.restore();
+        }
+        if (m_playback || m_qr || !m_pose.detected) return;
+    } else if (!m_available) {
         p.setPen(Muted);
         p.drawText(rect(), Qt::AlignCenter, m_sourceNote.isEmpty()
             ? "暂无画面\n请先连接样例设备，再开始检测"
             : "暂无姿态画面\n请连接姿态输入并开始检测");
         return;
     }
-    auto r = imageRect();
-    if (m_reference && m_mirror) {
+    if (!m_cameraMode) r = imageRect();
+    if (!m_cameraMode && m_reference && m_mirror) {
         p.save();
         p.translate(width(), 0);
         p.scale(-1, 1);
         p.drawImage(r, m_image);
         p.restore();
-    } else if (m_reference)
+    } else if (!m_cameraMode && m_reference)
         p.drawImage(r, m_image);
     if (m_skeleton && m_pose.detected) {
         pose::SkeletonStyle style;
@@ -126,7 +159,8 @@ void VideoView::paintEvent(QPaintEvent *) {
         style.glow = false;
         style.mirror = m_mirror;
         pose::SkeletonPainter::draw(p, r, m_pose, style,
-                                    m_reference ? m_image.size() : QSize(1280, 720));
+                                    m_cameraMode ? m_cameraImage.size() :
+                                    (m_reference ? m_image.size() : QSize(1280, 720)));
     }
     QFont f = font();
     f.setPixelSize(12);
@@ -166,6 +200,7 @@ void VideoView::paintEvent(QPaintEvent *) {
                        ? QString::number(m_pose.angle(core::JointAngle::LeftKnee), 'f', 0) + "°"
                        : "—");
     }
+    if (m_cameraMode) return;
     if (m_playback && !m_playing) {
         p.setPen(Qt::NoPen);
         p.setBrush(QColor(0, 0, 0, 150));

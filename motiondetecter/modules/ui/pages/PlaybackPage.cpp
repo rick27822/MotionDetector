@@ -2,12 +2,14 @@
 #include "modules/ui/theme/Theme.h"
 #include "modules/ui/widgets/Controls.h"
 #include <QResizeEvent>
+#include <QFileDialog>
 #include <QScrollArea>
 #include <QSignalBlocker>
 namespace ui {
 PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
     : QWidget(p), m_state(s), m_controller(c) {
     setObjectName("page");
+    m_player = new RecordingPlayer(this);
     auto root = new QHBoxLayout(this);
     root->setContentsMargins(24, 24, 24, 24);
     root->setSpacing(20);
@@ -41,6 +43,7 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
     controls->addWidget(speed);
     left->addLayout(controls);
     auto curve = new CardWidget({}, this, 16);
+    m_curve = curve;
     auto header = new QHBoxLayout;
     header->addWidget(title("关节角度 · 时间曲线"));
     header->addStretch();
@@ -61,6 +64,13 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
     m_count = label("", true);
     h->addWidget(m_count);
     sessions->body->addLayout(h);
+    auto open = button("打开本地录像", "openCameraRecording");
+    sessions->body->addWidget(open);
+    connect(open, &QPushButton::clicked, this, [this] {
+        auto path = QFileDialog::getOpenFileName(this, "打开 4.2 录像", m_state->config.storagePath,
+                                                 "4.2 录像 (video.mp4 recording.json)");
+        if (!path.isEmpty()) openRecording(path);
+    });
     auto scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
     auto list = new QWidget;
@@ -73,24 +83,33 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
                       "放不绘制动态骨架。",
                       true);
     note->setWordWrap(true);
+    m_note = note;
     note->setStyleSheet("font-size:11px;color:#A1A1AA;");
     sessions->body->addWidget(note);
     root->addWidget(sessions);
     // Static manual reference overlay; it never pretends to be a per-frame replay result.
     video->setOverlay(true, false);
-    connect(m_play, &QPushButton::clicked, c, &SessionController::togglePlayback);
-    connect(video, &VideoView::playRequested, c, &SessionController::togglePlayback);
+    auto toggle = [this, c] { if (m_real) m_player->toggle(); else c->togglePlayback(); };
+    connect(m_play, &QPushButton::clicked, this, toggle);
+    connect(video, &VideoView::playRequested, this, toggle);
     connect(speed, &QComboBox::currentIndexChanged, this,
-            [c, speed] { c->setRate(speed->currentData().toDouble()); });
-    connect(m_progress, &QSlider::sliderMoved, c, [c](int v) { c->seek(v); });
-    connect(m_progress, &QSlider::sliderReleased, this,
-            [this, c] { c->seek(m_progress->value()); });
+            [this, c, speed] {
+                auto rate = speed->currentData().toDouble();
+                c->setRate(rate);
+                m_player->setRate(rate);
+            });
+    auto seek = [this, c](int v) { if (m_real) m_player->seek(v); else c->seek(v); };
+    connect(m_progress, &QSlider::sliderMoved, this, seek);
+    connect(m_progress, &QSlider::sliderReleased, this, [this, seek] { seek(m_progress->value()); });
     connect(m_progress, &QSlider::valueChanged, this, [this, c](int v) {
-        if (!m_progress->isSliderDown() && v != c->position())
-            c->seek(v);
+        if (!m_progress->isSliderDown()) {
+            if (m_real) m_player->seek(v);
+            else if (v != c->position()) c->seek(v);
+        }
     });
     connect(chart, &ChartView::seekRequested, c, &SessionController::seek);
     connect(c, &SessionController::positionChanged, this, [this](qint64 t, qint64 d) {
+        if (m_real) return;
         if (!m_progress->isSliderDown()) {
             QSignalBlocker block(m_progress);
             m_progress->setRange(0, int(d));
@@ -101,12 +120,78 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
         video->setPosition(t, d);
     });
     connect(c, &SessionController::playbackChanged, this, [this](bool playing) {
+        if (m_real) return;
         m_play->setIcon(icon(playing ? "pause" : "play", Qt::white));
         video->setPlaying(playing);
     });
     connect(s, &AppState::sessionsChanged, this, &PlaybackPage::rebuild);
     connect(s, &AppState::sessionChanged, this, &PlaybackPage::refresh);
+    connect(m_player, &RecordingPlayer::opened, this, [this](int length) {
+        QSignalBlocker block(m_progress);
+        m_progress->setRange(0,length);
+        m_progress->setValue(0);
+    });
+    connect(m_player, &RecordingPlayer::frameReady, this, [this](const QImage &img, int ms, qint64 id, qint64 stamp) {
+        video->showCameraImage(img);
+        video->setAvailable(true);
+        m_play->setEnabled(true);
+        m_progress->setEnabled(true);
+        if (!m_progress->isSliderDown()) {
+            QSignalBlocker block(m_progress);
+            m_progress->setValue(ms);
+        }
+        m_time->setText(core::formatDuration(ms) + " / " + core::formatDuration(m_player->duration()));
+        QString note = QString("源帧 %1 · 采集时间 %2 ms").arg(id).arg(stamp);
+        const auto angles = m_player->anglesDeg();
+        if (angles.contains("leftKnee")) note += QString(" · 左膝 %1°").arg(angles["leftKnee"].toDouble(),0,'f',1);
+        if (angles.contains("rightKnee")) note += QString(" · 右膝 %1°").arg(angles["rightKnee"].toDouble(),0,'f',1);
+        m_note->setText(note);
+    });
+    connect(m_player, &RecordingPlayer::playingChanged, this, [this](bool playing) {
+        m_play->setIcon(icon(playing ? "pause" : "play", Qt::white));
+    });
+    connect(m_player, &RecordingPlayer::failed, this, [this](const QString &message) {
+        video->showCameraStatus(message);
+        video->setAvailable(false);
+        m_play->setEnabled(false);
+        m_progress->setEnabled(false);
+        m_note->setText("录像读取失败");
+    });
     rebuild();
+    refresh();
+}
+void PlaybackPage::openRecording(const QString &path) {
+    if (m_controller->playing()) m_controller->togglePlayback();
+    m_real = true;
+    video->setCameraMode(true);
+    video->setAccessibleName("录像画面");
+    video->setCover(false);
+    video->setAvailable(false);
+    video->showCameraStatus("正在读取录像…");
+    m_curve->hide();
+    m_play->setIcon(icon("play", Qt::white));
+    m_play->setAccessibleName("播放或暂停录像");
+    m_progress->setAccessibleName("录像进度");
+    m_progress->setEnabled(false);
+    m_play->setEnabled(false);
+    { QSignalBlocker block(m_progress); m_progress->setRange(0, 0); }
+    m_time->clear();
+    m_note->setText(QFileInfo(path).absolutePath());
+    for (auto b : findChildren<QPushButton *>())
+        if (b->objectName() == "session") b->setChecked(false);
+    m_player->open(path);
+}
+void PlaybackPage::returnToSamples() {
+    if (!m_real) return;
+    m_player->close();
+    m_real = false;
+    video->setCameraMode(false);
+    video->setCover(true);
+    m_curve->show();
+    m_note->setText("合成角度样例 · 静态参考图");
+    m_play->setIcon(icon("play", Qt::white));
+    m_play->setAccessibleName("播放或暂停样例时间轴");
+    m_progress->setAccessibleName("样例播放进度");
     refresh();
 }
 void PlaybackPage::resizeEvent(QResizeEvent *event) {
@@ -137,7 +222,10 @@ void PlaybackPage::rebuild() {
         v->addWidget(name);
         v->addWidget(detail);
         m_list->addWidget(b);
-        connect(b, &QPushButton::clicked, this, [this, id = s.id] { m_controller->select(id); });
+        connect(b, &QPushButton::clicked, this, [this, id = s.id] {
+            returnToSamples();
+            m_controller->select(id);
+        });
     }
     if (m_state->sessions.isEmpty())
         m_list->addWidget(label("暂无会话\n可在实时检测页创建样例会话。", true));
@@ -145,6 +233,7 @@ void PlaybackPage::rebuild() {
     m_count->setText(QString::number(m_state->sessions.size()) + " 条样例");
 }
 void PlaybackPage::refresh() {
+    if (m_real) return;
     auto s = m_controller->current();
     chart->setSamples(s ? s->samples : QVector<core::AngleSample>{});
     chart->setPosition(m_controller->position());

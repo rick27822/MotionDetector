@@ -1,7 +1,11 @@
 #include "mainwindow.h"
 #include "modules/ui/adapters/AnalysisM0Adapter.h"
 #include "modules/ui/adapters/PoseSampleReader.h"
+#include "CameraRuntime.h"
 #include "modules/ui/pages/DetectionConfigPage.h"
+#include "modules/ui/pages/RealtimePage.h"
+#include "modules/ui/pages/PlaybackPage.h"
+#include <QJsonDocument>
 #include "modules/ui/theme/Theme.h"
 #include "modules/ui/widgets/ChartView.h"
 #include "modules/ui/widgets/Controls.h"
@@ -9,12 +13,26 @@
 #include <QButtonGroup>
 #include <QComboBox>
 #include <QFile>
+#include <QPainter>
+#include <QInputDialog>
+#include <QFileDialog>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest>
 #include <thread>
 #include <limits>
 using namespace ui;
+class PreviewPaintCounter : public QObject {
+public:
+    int latest = 0, painted = 0, lastPainted = 0;
+    bool eventFilter(QObject *, QEvent *event) override {
+        if (event->type() == QEvent::Paint && latest != lastPainted) {
+            ++painted;
+            lastPainted = latest;
+        }
+        return false;
+    }
+};
 class UiTests : public QObject {
     Q_OBJECT
     static void snapshot(MainWindow &w, const QString &name) {
@@ -45,6 +63,504 @@ class UiTests : public QObject {
             c->onPoseReady(livePose(start + i * 200, angles[i]), token);
     }
   private slots:
+    void cameraRuntimeDoesNotDependOnWorkingDirectory() {
+        const auto before = camera::runtimeDirectory().absolutePath();
+        const auto cwd = QDir::currentPath();
+        QTemporaryDir dir;
+        QVERIFY(QDir::setCurrent(dir.path()));
+        const auto after = camera::runtimeDirectory().absolutePath();
+        const bool restored = QDir::setCurrent(cwd);
+        QVERIFY(restored);
+        QCOMPARE(after, before);
+        QVERIFY(QFileInfo::exists(QDir(after).filePath("camera_runner.py")));
+    }
+    void replayCanSwitchToCameraAndRejectOldResults() {
+        if (!qEnvironmentVariableIsSet("POSELAB_CAMERA_DIR"))
+            QSKIP("Requires the configured camera Python environment");
+        QTemporaryDir dir;
+        MainWindow w(dir.path());
+        QString error;
+        QVERIFY(w.startPoseReplay(":/fixtures/pose.json", error));
+        const auto oldToken = w.realtime()->sessionId();
+        auto page = w.findChild<RealtimePage *>();
+        auto source = page->findChild<QComboBox *>("poseSampleSource");
+        QVERIFY(source->isEnabled());
+        QSignalSpy frames(page->camera, &CameraStream::frameReady);
+        source->setCurrentIndex(source->findData(-4));
+        QVERIFY(!w.replay()->loaded());
+        QVERIFY(!w.realtime()->enabled());
+        QVERIFY(!w.detection()->realtimeMode());
+        w.realtime()->onPoseReady(livePose(800, 170), oldToken);
+        QVERIFY(!w.realtime()->pose().detected);
+        QTRY_VERIFY_WITH_TIMEOUT(frames.size() >= 3, 10000);
+        QVERIFY(page->findChild<QPushButton *>("toggleRecording")->isEnabled());
+        const auto session = frames.last()[1].toString();
+        page->disconnectCamera();
+        const auto count = frames.size();
+        QTest::qWait(100);
+        QCOMPARE(frames.size(), count);
+        page->findChild<QPushButton *>("toggleDetection")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(frames.size() > count, 10000);
+        QVERIFY(frames.last()[1].toString() != session);
+        source->setCurrentIndex(0);
+        QVERIFY(!page->cameraSelected());
+        QVERIFY(w.startPoseReplay(":/fixtures/pose.json", error));
+        QVERIFY(w.replay()->loaded());
+        QVERIFY(!w.state()->cameraInput);
+        QVERIFY(w.realtime()->sessionId() != oldToken);
+    }
+    void recordingFailureRecoveryAndCloseFromFrameCallback() {
+        const auto recording = qEnvironmentVariable("POSELAB_TEST_RECORDING");
+        if (recording.isEmpty()) QSKIP("Requires an indexed test recording");
+        QTemporaryDir dir;
+        RecordingPlayer player(nullptr);
+        QSignalSpy errors(&player, &RecordingPlayer::failed);
+        QSignalSpy frames(&player, &RecordingPlayer::frameReady);
+        player.open(dir.filePath("missing/video.mp4"));
+        QTRY_COMPARE_WITH_TIMEOUT(errors.size(), 1, 10000);
+        QCOMPARE(player.duration(), 0);
+        QVERIFY(player.anglesDeg().isEmpty());
+        player.open(recording);
+        QTRY_VERIFY_WITH_TIMEOUT(!frames.isEmpty(), 10000);
+        QVERIFY(player.duration() > 0);
+        connect(&player, &RecordingPlayer::frameReady, &player,
+                [&] { player.close(); });
+        const auto count = frames.size();
+        player.seek(player.duration());
+        QTRY_VERIFY_WITH_TIMEOUT(frames.size() > count, 5000);
+        QCOMPARE(player.duration(), 0);
+        QVERIFY(player.anglesDeg().isEmpty());
+        QVERIFY(!player.playing());
+        QTest::qWait(100);
+        QCOMPARE(errors.size(), 1);
+    }
+    void captureSettingsReachDemoAndPersist() {
+        if (!qEnvironmentVariableIsSet("POSELAB_CAMERA_DIR"))
+            QSKIP("Requires the configured camera Python environment");
+        QTemporaryDir dir;
+        MainWindow w(dir.path());
+        w.show();
+        auto resolution = w.findChild<QComboBox *>("captureResolution");
+        auto fps = w.findChild<QComboBox *>("captureFps");
+        resolution->setCurrentText("640 × 480");
+        fps->setCurrentIndex(fps->findData(15));
+        auto adaptive = w.findChild<ToggleField *>("cameraAdaptiveQuality");
+        adaptive->setChecked(false);
+        auto page = w.findChild<RealtimePage *>();
+        auto source = page->findChild<QComboBox *>("poseSampleSource");
+        QSignalSpy frames(page->camera, &CameraStream::frameReady);
+        source->setCurrentIndex(source->findData(-4));
+        QTRY_COMPARE_WITH_TIMEOUT(page->camera->deviceInfo().resolution, QSize(640,480),10000);
+        const auto session = frames.last()[1].toString();
+        resolution->setCurrentText("1280 × 720");
+        fps->setCurrentIndex(fps->findData(30));
+        QTRY_COMPARE_WITH_TIMEOUT(page->camera->deviceInfo().resolution, QSize(1280,720),5000);
+        QCOMPARE(frames.last()[1].toString(),session);
+        auto protocol = w.findChild<QComboBox *>("networkProtocol");
+        protocol->setCurrentText("RTSP");
+        w.navigate(PageId::Devices);
+        snapshot(w,"camera-devices");
+        page->disconnectCamera();
+        MainWindow restarted(dir.path());
+        QCOMPARE(restarted.state()->config.resolution,QString("1280 × 720"));
+        QCOMPARE(restarted.state()->config.fps,30);
+        QCOMPARE(restarted.state()->config.networkProtocol,QString("RTSP"));
+        QVERIFY(!restarted.state()->config.adaptiveQuality);
+    }
+    void recordDemoInRealtimePage() {
+        if (!qEnvironmentVariableIsSet("POSELAB_CAMERA_DIR"))
+            QSKIP("Set POSELAB_CAMERA_DIR to run the camera process integration test");
+        QTemporaryDir dir;
+        MainWindow window(dir.path());
+        window.show();
+        auto page = window.findChild<RealtimePage *>();
+        auto source = page->findChild<QComboBox *>("poseSampleSource");
+        auto record = page->findChild<QPushButton *>("toggleRecording");
+        QJsonObject result;
+        connect(page->camera, &CameraStream::recordingChanged, this,
+                [&](const QJsonObject &event){ result = event; });
+        // Both selections occur before the child announces ready. Only demo starts.
+        source->setCurrentIndex(source->findData(-4));
+        page->camera->start("demo");
+        QTRY_VERIFY_WITH_TIMEOUT(record->isEnabled(), 10000);
+        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
+        QTimer::singleShot(150, [&] {
+            auto picker = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            QVERIFY(picker);
+            page->camera->stop();
+            QFileInfo chosen(dir.path());
+            picker->setDirectory(chosen.absolutePath());
+            picker->selectFile(chosen.fileName());
+            picker->QDialog::accept();
+        });
+        QTest::mouseClick(record, Qt::LeftButton);
+        QVERIFY(page->findChild<QLabel *>("cameraRecordingResult")->text().contains("录像未开始"));
+        QVERIFY(record->text() != "处理中…");
+        page->camera->start("demo");
+        QTRY_VERIFY_WITH_TIMEOUT(record->isEnabled(), 10000);
+        QTimer::singleShot(150, [&] {
+            auto picker = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            QVERIFY(picker);
+            QFileInfo chosen(dir.path());
+            picker->setDirectory(chosen.absolutePath());
+            picker->selectFile(chosen.fileName());
+            picker->QDialog::accept();
+        });
+        QTest::mouseClick(record, Qt::LeftButton);
+        QVERIFY(!page->camera->startRecording(dir.path()));
+        QTRY_COMPARE_WITH_TIMEOUT(result["state"].toString(), QString("started"), 10000);
+        QVERIFY(!page->camera->startRecording(dir.path()));
+        const QString token = window.beginRealtimeInput("录像角度联测");
+        connect(page->camera,&CameraStream::frameReady,&window,
+                [&](const QImage &, const QString &, qint64 id,qint64 ms) {
+            window.realtime()->onPoseReady(livePose(ms,92.5f,int(id)),token);
+        });
+        QTest::qWait(1200);
+        snapshot(window,"camera-recording");
+        QTest::mouseClick(record, Qt::LeftButton);
+        QTRY_COMPARE_WITH_TIMEOUT(result["state"].toString(), QString("finished"), 10000);
+        const QFileInfo file(result["path"].toString());
+        QVERIFY(file.size() > 1000);
+        QVERIFY(result["frames"].toInt() >= 2);
+        QVERIFY(result["framesWithAngles"].toInt() > 0);
+        QVERIFY(QFile::exists(file.dir().filePath("frames.jsonl")));
+        QVERIFY(page->findChild<QLabel *>("cameraRecordingResult")->text().contains("打开录像"));
+        qInfo() << "P1 recorded H.264 frames" << result["frames"].toInt();
+        auto playback = window.findChild<PlaybackPage *>();
+        auto player = playback->findChild<RecordingPlayer *>();
+        QSignalSpy decoded(player, &RecordingPlayer::frameReady);
+        auto link = page->findChild<QLabel *>("cameraRecordingResult");
+        emit link->linkActivated(QUrl::fromLocalFile(file.absoluteFilePath()).toString());
+        QCOMPARE(window.currentPage(), PageId::Playback);
+        QTRY_VERIFY_WITH_TIMEOUT(!decoded.isEmpty(), 10000);
+        QFile index(file.dir().filePath("frames.jsonl"));
+        QVERIFY(index.open(QIODevice::ReadOnly));
+        while (!index.atEnd()) {
+            const auto row = QJsonDocument::fromJson(index.readLine()).object();
+            if (row["anglesDeg"].toObject().contains("leftKnee")) {
+                player->seek(int((row["pts"].toInteger()+89)/90));
+                QTRY_COMPARE_WITH_TIMEOUT(player->anglesDeg().value("leftKnee").toDouble(),92.5,5000);
+                snapshot(window,"camera-playback");
+                return;
+            }
+        }
+        QFAIL("No indexed knee angle");
+    }
+    void recordingSeekPauseAndResume() {
+        QString path = qEnvironmentVariable("POSELAB_TEST_RECORDING");
+        if (path.isEmpty()) QSKIP("Requires a 4.2 MP4 recording");
+        QTemporaryDir dir;
+        MainWindow window(dir.path());
+        window.show();
+        window.navigate(PageId::Playback);
+        auto page = window.findChild<PlaybackPage *>();
+        auto player = page->findChild<RecordingPlayer *>();
+        auto slider = page->findChild<QSlider *>("playbackPosition");
+        auto play = page->findChild<QPushButton *>("playPause");
+        int at = -1;
+        qint64 id = -1, stamp = -1;
+        QImage last;
+        connect(player, &RecordingPlayer::frameReady, this, [&](const QImage &img, int ms, qint64 i, qint64 t) {
+            last = img; at = ms; id = i; stamp = t;
+        });
+        page->openRecording(path);
+        QTRY_COMPARE_WITH_TIMEOUT(at, 0, 10000);
+        QFile index(QFileInfo(path).dir().filePath("frames.jsonl"));
+        QVERIFY(index.open(QIODevice::ReadOnly));
+        QList<QJsonObject> rows;
+        while (!index.atEnd()) rows.append(QJsonDocument::fromJson(index.readLine()).object());
+        for (int ms : {player->duration()/2, player->duration(), 0}) {
+            slider->setValue(ms);
+            QTRY_COMPARE_WITH_TIMEOUT(at, ms, 5000);
+            auto expected = rows.first();
+            for (const auto &row : rows) {
+                if (row["pts"].toInteger() > ms*90LL) break;
+                expected = row;
+            }
+            QCOMPARE(id, expected["sourceFrameId"].toInteger());
+            QCOMPARE(stamp, expected["timestampMs"].toInteger());
+            const auto size = page->video->size();
+            QSize fitted = last.size().scaled(size, Qt::KeepAspectRatio);
+            QImage reference(size,QImage::Format_ARGB32);
+            QPainter p(&reference);
+            p.drawImage(QRect(QPoint((size.width()-fitted.width())/2,(size.height()-fitted.height())/2),fitted),last);
+            p.end();
+            const QPoint center(size.width()/2,size.height()/2);
+            QCOMPARE(page->video->grab().toImage().pixelColor(center), reference.pixelColor(center));
+            qInfo() << "P4 seek" << at << "sourceFrameId" << id << "captureMs" << stamp;
+        }
+        QTest::mouseClick(play, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(at > 0, 3000);
+        QTest::mouseClick(play, Qt::LeftButton);
+        int paused = at;
+        QTest::qWait(150);
+        QCOMPARE(at, paused);
+        page->findChild<QComboBox *>("playbackRate")->setCurrentIndex(3);
+        QTest::mouseClick(play, Qt::LeftButton);
+        QTRY_VERIFY_WITH_TIMEOUT(!player->playing(), player->duration()+3000);
+        QCOMPARE(at,player->duration());
+        auto sample = page->findChild<QPushButton *>("session");
+        QVERIFY(sample);
+        QTest::mouseClick(sample, Qt::LeftButton);
+        QVERIFY(page->chart->isVisible());
+    }
+    void settingsReachDevicePage_data() {
+        QTest::addColumn<bool>("phone");
+        QTest::newRow("desktop") << false;
+        QTest::newRow("phone") << true;
+    }
+    void settingsReachDevicePage() {
+        QFETCH(bool, phone);
+        const QString host = qEnvironmentVariable("POSELAB_DEVICE_PHONE_HOST");
+        if ((phone && host.isEmpty()) || (!phone && !qEnvironmentVariableIsSet("POSELAB_TEST_CAMERA")))
+            QSKIP("Requires the selected physical camera");
+        QTemporaryDir dir;
+        MainWindow window(dir.path());
+        window.show();
+        window.navigate(PageId::Settings);
+        window.findChild<QComboBox *>("captureResolution")->setCurrentText("640 × 480");
+        auto fps = window.findChild<QComboBox *>("captureFps");
+        fps->setCurrentIndex(fps->findData(15));
+        QCOMPARE(window.state()->config.fps, 15);
+        QCOMPARE(window.state()->config.resolution, QString("640 × 480"));
+        window.navigate(PageId::Devices);
+        auto camera = window.findChild<RealtimePage *>()->camera;
+        const bool profile = phone && qEnvironmentVariableIsSet("POSELAB_PHONE_PROFILE");
+        if (profile) {
+            window.findChild<QComboBox *>("captureResolution")->setCurrentText("1280 × 720");
+            fps->setCurrentIndex(fps->findData(30));
+        }
+        PreviewPaintCounter paints;
+        window.findChild<RealtimePage *>()->video->installEventFilter(&paints);
+        int count = 0;
+        QString currentSession;
+        QSize size;
+        connect(camera,&CameraStream::frameReady,&window,
+                [&](const QImage &img,const QString &session,qint64,qint64) {
+            ++count;
+            ++paints.latest;
+            size = img.size();
+            currentSession = session;
+        });
+        auto metrics = window.findChild<QLabel *>("liveDeviceMetrics");
+        if (phone) {
+            connect(camera, &CameraStream::pairingReady, &window, [&](const QImage &image) {
+                QVERIFY(!image.isNull());
+                const QString path = qEnvironmentVariable("POSELAB_TEST_QR_FILE");
+                if (!path.isEmpty()) QVERIFY(image.save(path));
+                qInfo() << "P2 pairing QR ready";
+            });
+            QTimer::singleShot(100, [host] {
+                auto dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+                QVERIFY(dialog);
+                dialog->setTextValue(host);
+                dialog->accept();
+            });
+        }
+        window.findChild<QPushButton *>(phone ? "liveConnectPhone" : "liveConnectPC")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(count >= 30, phone ? 600000 : 30000);
+        QTRY_VERIFY_WITH_TIMEOUT(metrics->text().contains("fps"), 5000);
+        qInfo().noquote() << "P2 received" << count << "frames;" << metrics->text();
+        QVERIFY(metrics->text().startsWith(QString("%1 × %2").arg(size.width()).arg(size.height())));
+        if (profile) {
+            QCOMPARE(qMax(size.height(),size.width()),1280);
+            window.navigate(PageId::Realtime);
+            QJsonObject recording;
+            connect(camera,&CameraStream::recordingChanged,&window,[&](const QJsonObject &r){recording=r;});
+            QVERIFY(camera->startRecording(dir.path()));
+            QTRY_COMPARE_WITH_TIMEOUT(recording["state"].toString(),QString("started"),5000);
+            const auto sid = currentSession;
+            QElapsedTimer timer;
+            timer.start();
+            for (int i=0; i<=20; ++i) {
+                const auto sample = camera->property("pipelineSample").toJsonObject();
+                qInfo().noquote() << "PROFILE" << timer.elapsed() << count << paints.painted
+                                  << QJsonDocument(sample).toJson(QJsonDocument::Compact).trimmed();
+                if (i<20) QTest::qWait(1000);
+            }
+            QCOMPARE(currentSession,sid);
+            camera->stopRecording();
+            QTRY_COMPARE_WITH_TIMEOUT(recording["state"].toString(),QString("finished"),15000);
+            QProcess verification;
+            const QDir module(qEnvironmentVariable("POSELAB_CAMERA_DIR"));
+            verification.start(qEnvironmentVariable("POSELAB_PYTHON",module.filePath(".venv/Scripts/python.exe")),
+                               {module.filePath("tests/check_recorded_frames.py"),recording["path"].toString()});
+            QVERIFY(verification.waitForFinished(30000));
+            QVERIFY2(verification.exitCode()==0,verification.readAllStandardError().constData());
+            qInfo().noquote() << verification.readAllStandardOutput().trimmed();
+        } else if (phone && qEnvironmentVariableIsSet("POSELAB_PHONE_LIVE_SETTINGS")) {
+            const auto sid = currentSession;
+            QElapsedTimer elapsed;
+            elapsed.start();
+            window.findChild<QComboBox *>("captureResolution")->setCurrentText("1280 × 720");
+            fps->setCurrentIndex(fps->findData(30));
+            QTRY_VERIFY_WITH_TIMEOUT(qMax(camera->deviceInfo().resolution.width(),
+                                          camera->deviceInfo().resolution.height()) >= 1000,30000);
+            qInfo() << "Resize observed after ms:" << elapsed.elapsed() << size;
+            count = 0;
+            QTRY_VERIFY_WITH_TIMEOUT(count >= 60,15000);
+            QCOMPARE(currentSession,sid);
+            qInfo().noquote() << "Phone after P6 change:" << metrics->text();
+        } else if (!phone) {
+            QCOMPARE(size,QSize(640,480));
+            const auto session = currentSession;
+            window.navigate(PageId::Settings);
+            window.findChild<QComboBox *>("captureResolution")->setCurrentText("1280 × 720");
+            QTRY_VERIFY_WITH_TIMEOUT(camera->deviceInfo().resolution == QSize(1280,720),8000);
+            QCOMPARE(currentSession,session);
+            qInfo() << "P6 live resize without restart:" << camera->deviceInfo().resolution;
+            window.navigate(PageId::Devices);
+        }
+        window.findChild<QPushButton *>("liveDisconnectDevice")->click();
+        QCOMPARE(window.findChild<QLabel *>("liveDeviceName")->text(), QString("未连接"));
+        QCOMPARE(metrics->text(), QString("—"));
+        int stopped = count;
+        QTest::qWait(250);
+        QCOMPARE(count, stopped);
+    }
+    void phoneInRealtimePage() {
+        const QString host = qEnvironmentVariable("POSELAB_TEST_PHONE_HOST");
+        if (host.isEmpty()) QSKIP("Requires a phone on the same Wi-Fi");
+        QTemporaryDir dir;
+        MainWindow window(dir.path());
+        window.show();
+        auto page = window.findChild<RealtimePage *>();
+        auto source = page->findChild<QComboBox *>("poseSampleSource");
+        QString session;
+        int frames = 0, completed = 0;
+        bool disconnected = false;
+        connect(page->camera, &CameraStream::pairingReady, this, [](const QImage &qr) {
+            QVERIFY(!qr.isNull());
+            qInfo() << "P1 pairing QR ready";
+        });
+        connect(page->camera, &CameraStream::statusChanged, this, [&](const QString &status) {
+            qInfo().noquote() << "P1 phone:" << status;
+            if (frames >= 30 && status.contains("断开")) disconnected = true;
+        });
+        connect(page->camera, &CameraStream::frameReady, this,
+                [&](const QImage &image, const QString &sid, qint64, qint64) {
+            if (session != sid) {
+                if (completed) QVERIFY(disconnected);
+                session = sid;
+                frames = 0;
+            }
+            if (++frames == 30) {
+                ++completed;
+                qInfo() << "P1 phone received" << frames << image.size() << session.left(8);
+            }
+        });
+        QTimer::singleShot(100, [host] {
+            auto dialog = qobject_cast<QInputDialog *>(QApplication::activeModalWidget());
+            QVERIFY(dialog);
+            dialog->setTextValue(host);
+            dialog->accept();
+        });
+        source->setCurrentIndex(source->findData(-3));
+        QTRY_VERIFY_WITH_TIMEOUT(completed >= 2, 300000);
+        source->setCurrentIndex(0);
+    }
+    void cameraInRealtimePage() {
+        if (!qEnvironmentVariableIsSet("POSELAB_TEST_CAMERA"))
+            QSKIP("Set POSELAB_TEST_CAMERA to enable the physical camera test");
+        QTemporaryDir dir;
+        MainWindow window(dir.path());
+        window.show();
+        auto page = window.findChild<RealtimePage *>();
+        auto source = page->findChild<QComboBox *>("poseSampleSource");
+        auto toggle = page->findChild<QPushButton *>("toggleDetection");
+        int count = 0;
+        QString session;
+        QImage last;
+        qint64 id = -1, ms = -1;
+        connect(page->camera, &CameraStream::frameReady, this,
+                [&](const QImage &image, const QString &sid, qint64 seq, qint64 stamp) {
+            QVERIFY(!sid.isEmpty());
+            QVERIFY(seq > id && stamp > ms);
+            QVERIFY(session.isEmpty() || sid == session);
+            session = sid;
+            last = image;
+            id = seq;
+            ms = stamp;
+            ++count;
+        });
+        source->setCurrentIndex(source->findData(-2));
+        QString previous;
+        for (int run = 0; run < 2; ++run) {
+            QTRY_VERIFY_WITH_TIMEOUT(count >= 30, 15000);
+            QVERIFY(session != previous);
+            previous = session;
+            const auto size = page->video->size();
+            QSize drawn = last.size().scaled(size, Qt::KeepAspectRatioByExpanding);
+            QImage expected(size, QImage::Format_ARGB32);
+            QPainter painter(&expected);
+            if (window.state()->config.mirror) { painter.translate(size.width(),0); painter.scale(-1,1); }
+            painter.drawImage(QRect(QPoint((size.width()-drawn.width())/2, (size.height()-drawn.height())/2), drawn), last);
+            painter.end();
+            const QImage actual = page->video->grab().toImage();
+            for (int x : {1, 2, 3})
+                QCOMPARE(actual.pixelColor(size.width()*x/4, size.height()/2),
+                         expected.pixelColor(size.width()*x/4, size.height()/2));
+            qInfo() << "P1 rendered" << count << "frames" << last.size() << session.left(8);
+            QTest::mouseClick(toggle, Qt::LeftButton);
+            int stopped = count;
+            QTest::qWait(200);
+            QCOMPARE(count, stopped);
+            if (!run) {
+                count = 0; id = ms = -1; session.clear();
+                QTest::mouseClick(toggle, Qt::LeftButton);
+            }
+        }
+        source->setCurrentIndex(0);
+        QVERIFY(page->findChild<QPushButton *>("toggleRecording")->isVisible());
+    }
+    void retryCameraAndProcessPoseOnSameStream() {
+        if (!qEnvironmentVariableIsSet("POSELAB_TEST_CAMERA"))
+            QSKIP("Requires a physical camera");
+        QTemporaryDir dir;
+        MainWindow w(dir.path());
+        w.show();
+        w.navigate(PageId::Devices);
+        auto page = w.findChild<RealtimePage *>();
+        auto connectPC = w.findChild<QPushButton *>("liveConnectPC");
+        auto disconnectPC = w.findChild<QPushButton *>("liveDisconnectDevice");
+        const auto cameraDir = qgetenv("POSELAB_CAMERA_DIR");
+        qputenv("POSELAB_CAMERA_DIR", dir.path().toUtf8());
+        connectPC->click();
+        qputenv("POSELAB_CAMERA_DIR", cameraDir);
+        QVERIFY(!disconnectPC->isEnabled());
+        QVERIFY(w.findChild<QLabel *>("liveDeviceStatus")->text().contains("camera_runner.py"));
+        int count = 0, phase = 0;
+        QString session, token;
+        qint64 lastPoseMs = -1;
+        bool sameSession = true;
+        const float knees[] = {170, 140, 90, 140, 170};
+        connect(page->camera, &CameraStream::frameReady, &w,
+                [&](const QImage &, const QString &sid, qint64 id, qint64 ms) {
+            if (session.isEmpty()) session = sid;
+            sameSession &= session == sid;
+            ++count;
+            if (token.isEmpty() || phase >= 5 || (lastPoseMs >= 0 && ms - lastPoseMs < 180)) return;
+            w.realtime()->onPoseReady(livePose(ms, knees[phase++], int(id)), token);
+            lastPoseMs = ms;
+        });
+        connectPC->click();
+        QTRY_VERIFY_WITH_TIMEOUT(count >= 3, 20000);
+        w.navigate(PageId::Realtime);
+        token = w.beginRealtimeInput("测试姿态 · 同一摄像头");
+        const int before = count;
+        QTRY_COMPARE_WITH_TIMEOUT(phase, 5, 5000);
+        QCOMPARE(w.findChild<QProgressBar *>("realtimeKneeProgress")->value(), 170);
+        QCOMPARE(w.findChild<QLabel *>("realtimeRepCount")->text(), QString("累计次数：1"));
+        QTRY_VERIFY_WITH_TIMEOUT(count >= before + 12, 5000);
+        QVERIFY(sameSession);
+        QVERIFY(w.findChild<QPushButton *>("toggleRecording")->isEnabled());
+        qInfo() << "P1 camera + injected poses:" << count << "frames, 1 rep in one capture session";
+        disconnectPC->click();
+        QVERIFY(w.realtime()->sessionId().isEmpty());
+        w.realtime()->onPoseReady(livePose(lastPoseMs+200, 90), token);
+        QVERIFY(!w.realtime()->pose().detected);
+        QVERIFY(connectPC->isEnabled());
+    }
     void realtimeStagesCountAndPageShareInput() {
         QTemporaryDir dir;
         MainWindow w(dir.path());
@@ -474,7 +990,7 @@ class UiTests : public QObject {
         MainWindow w(dir.path());
         auto source = w.findChild<QComboBox *>("poseSampleSource");
         QVERIFY(source);
-        QCOMPARE(source->count(), 4);
+        QCOMPARE(source->count(), 7);
         source->setCurrentIndex(1);
         bool zeroFound = false;
         for (auto l : w.pages()->widget(0)->findChildren<QLabel *>())

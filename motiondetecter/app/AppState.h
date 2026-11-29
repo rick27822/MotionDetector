@@ -7,6 +7,8 @@ enum class PageId { Realtime, Devices, DetectionConfig, Playback, Analysis, Sett
 struct UiConfig {
     float confidence = .50f, smoothing = .60f;
     bool interpolate = true, nose = false, mirror = false;
+    bool adaptiveQuality = true;
+    QString networkProtocol = "WebRTC";
     QString resolution = "1920 × 1080";
     int fps = 30, threads = 4;
     QString storagePath;
@@ -28,6 +30,8 @@ class AppState : public QObject {
     QString deviceId = "iphone", deviceName = "iPhone 15 Pro";
     bool connected = true, detecting = true, recording = false;
     bool realtimeInput = false;
+    bool cameraInput = false, cameraStreaming = false;
+    QString cameraName, cameraDetail;
     bool showSkeleton = true, showAngles = true;
     QString sessionId = "sample-042";
     QVector<DemoSession> sessions;
@@ -35,6 +39,7 @@ class AppState : public QObject {
     void configChanged();
     void deviceChanged();
     void detectionChanged();
+    void cameraChanged();
     void sessionsChanged();
     void sessionChanged();
 };

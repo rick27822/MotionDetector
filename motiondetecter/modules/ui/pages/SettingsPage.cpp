@@ -54,17 +54,19 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     m_fps->setObjectName("captureFps");
     for (int v : {15, 25, 30, 60})
         m_fps->addItem(QString::number(v) + " fps", v);
-    auto protocol = button("WebRTC（待接入）");
-    protocol->setEnabled(false);
-    auto degrade = new ToggleField("弱网时自动降低分辨率");
-    degrade->setEnabled(false);
-    m_mirror = new ToggleField("镜像参考画面");
+    m_protocol = new QComboBox;
+    m_protocol->setObjectName("networkProtocol");
+    m_protocol->addItems({"WebRTC","RTSP"});
+    auto degrade = m_adaptive = new ToggleField("手机弱网时降低采集质量");
+    degrade->setObjectName("cameraAdaptiveQuality");
+    m_mirror = new ToggleField("镜像画面");
     m_mirror->setObjectName("mirrorVideo");
-    camera->body->addWidget(row("采集分辨率（样例参数）", m_resolution));
-    camera->body->addWidget(row("采集帧率（样例参数）", m_fps));
-    camera->body->addWidget(row("推流协议", protocol));
+    camera->body->addWidget(row("目标分辨率", m_resolution));
+    camera->body->addWidget(row("目标帧率", m_fps));
+    camera->body->addWidget(label("预览中应用；录像期间的更改在片段结束后应用。", true));
+    camera->body->addWidget(row("下次网络连接协议", m_protocol));
     camera->body->addWidget(row("弱网时自动降低分辨率", degrade));
-    camera->body->addWidget(row("镜像参考画面", m_mirror));
+    camera->body->addWidget(row("镜像预览画面", m_mirror));
     left->addWidget(camera);
     left->addStretch();
     columns->addLayout(left, 1);
@@ -89,7 +91,7 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     storage->setFixedHeight(173);
     m_path = button("选择目录", "storageDirectory", "link");
     m_path->setFixedWidth(170);
-    storage->body->addWidget(row("样例文件保存路径", m_path));
+    storage->body->addWidget(row("录像与导出默认目录", m_path));
     storage->body->addWidget(label("样例导出格式", true));
     auto formats = new QHBoxLayout;
     auto csv = button("CSV", {}, "primary");
@@ -98,7 +100,7 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     csv->setEnabled(false);
     json->setEnabled(false);
     mp4->setEnabled(false);
-    mp4->setToolTip("MP4 是视频格式，阶段一不提供真实录像");
+    mp4->setToolTip("在实时检测页选择相机输入后，使用“录制 MP4”保存视频。");
     formats->addWidget(csv);
     formats->addWidget(json);
     formats->addWidget(mp4);
@@ -106,7 +108,7 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     right->addWidget(storage);
     auto about = new CardWidget("关于");
     about->setFixedHeight(130);
-    about->body->addWidget(row("版本", label("0.1.0 · UI Stage 1", true)));
+    about->body->addWidget(row("版本", label("0.2.0 · 相机接入", true)));
     auto check = button("检查更新（尚未接入）");
     check->setEnabled(false);
     about->body->addWidget(check);
@@ -117,17 +119,19 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     rightWidget->setFixedWidth(340);
     columns->addWidget(rightWidget);
     root->addLayout(columns, 1);
-    m_status = label("设置自动保存到本机；设备与推理参数尚未下发真实服务。", true);
+    m_status = label("设置自动保存到本机。", true);
     m_status->setWordWrap(true);
     root->addWidget(m_status);
     scroll->setWidget(content);
     outer->addWidget(scroll);
     connect(m_resolution, &QComboBox::currentIndexChanged, this, [this] { apply(); });
     connect(m_fps, &QComboBox::currentIndexChanged, this, [this] { apply(); });
+    connect(m_protocol, &QComboBox::currentIndexChanged, this, [this] { apply(); });
     connect(m_threads, &QSpinBox::valueChanged, this, [this] { apply(); });
     connect(m_mirror, &QAbstractButton::toggled, this, [this] { apply(); });
+    connect(m_adaptive, &QAbstractButton::toggled, this, [this] { apply(); });
     connect(m_path, &QPushButton::clicked, this, [this] {
-        auto path = QFileDialog::getExistingDirectory(this, "选择样例文件保存目录",
+        auto path = QFileDialog::getExistingDirectory(this, "选择录像与导出默认目录",
                                                       m_state->config.storagePath);
         if (path.isEmpty())
             return;
@@ -163,6 +167,8 @@ void SettingsPage::load() {
     m_fps->setCurrentIndex(m_fps->findData(m_state->config.fps));
     m_threads->setValue(m_state->config.threads);
     m_mirror->setChecked(m_state->config.mirror);
+    m_adaptive->setChecked(m_state->config.adaptiveQuality);
+    m_protocol->setCurrentText(m_state->config.networkProtocol);
     QString path = m_state->config.storagePath;
     m_path->setText(QFontMetrics(m_path->font()).elidedText(path, Qt::ElideMiddle, 145));
     m_path->setToolTip(path);
@@ -176,6 +182,8 @@ void SettingsPage::apply() {
     c.fps = m_fps->currentData().toInt();
     c.threads = m_threads->value();
     c.mirror = m_mirror->isChecked();
+    c.adaptiveQuality = m_adaptive->isChecked();
+    c.networkProtocol = m_protocol->currentText();
     m_controller->apply(c);
 }
 } // namespace ui

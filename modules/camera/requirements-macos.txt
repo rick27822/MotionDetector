@@ -1,0 +1,4 @@
+# Avoid the duplicate AVFoundation Objective-C classes loaded by the OpenCV 5
+# and PyAV wheels together. The C++ cv::Mat SDK may use any compatible OpenCV 4.
+-r requirements.txt
+opencv-python==4.12.0.88

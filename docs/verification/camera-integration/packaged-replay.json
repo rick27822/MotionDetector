@@ -1,0 +1,11 @@
+{
+    "completedReps": 12,
+    "droppedFrames": 0,
+    "hintCode": 5,
+    "liveCameraVerified": false,
+    "message": "已完成一次",
+    "realtimeService": "chenyifu-week03",
+    "screenshot": "/Users/cherry/Desktop/project/motionDetecter/output/camera-packaged-replay.json.png",
+    "sessionId": "fc3c8b41-df3a-4c91-8ee4-38987988f4eb",
+    "source": "pose-file-replay"
+}

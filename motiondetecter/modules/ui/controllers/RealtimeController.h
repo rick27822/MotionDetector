@@ -14,6 +14,7 @@ class RealtimeController : public QObject {
   public:
     explicit RealtimeController(AppState *, QObject *parent = nullptr);
     void beginInput(const QString &sourceName);
+    void releaseInput();
     bool enabled() const { return m_enabled; }
     bool active() const { return m_active; }
     QString sessionId() const;
@@ -30,6 +31,7 @@ class RealtimeController : public QObject {
     void poll();
 
   signals:
+    void poseAccepted(const core::PoseResult &pose);
     void changed();
     void sessionStarted(const QString &sessionToken);
     void sessionEnded(const QString &sessionToken, quint64 completedReps);

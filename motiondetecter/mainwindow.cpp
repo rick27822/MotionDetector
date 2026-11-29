@@ -12,6 +12,7 @@
 #include <QFileDialog>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QSignalBlocker>
 using namespace ui;
 MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(parent) {
     setWindowTitle("PoseLab · 动作捕捉检测系统 · UI 样例");
@@ -80,7 +81,7 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
     mode->setFixedHeight(28);
     mode->setStyleSheet("font-size:11px;color:#FFAB40;background:#241A06;padding:3px "
                         "9px;border:0;border-radius:6px;");
-    mode->setToolTip("当前只验证界面与样例数据，不连接真实手机或模型");
+    mode->setToolTip("切换界面样例的正常、空状态与失败场景");
     auto menu = new QMenu(mode);
     QList<QPair<QString, QString>> scenarios = {{"正常样例", "normal"},
                                                 {"无设备 / 断流", "disconnected"},
@@ -101,10 +102,60 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
     right->addWidget(top);
     m_pages = new QStackedWidget;
     m_pages->setObjectName("pages");
-    m_pages->addWidget(new RealtimePage(m_state, m_detection, m_realtime));
-    m_pages->addWidget(new DevicePage(m_state, m_devices));
+    auto realtime = new RealtimePage(m_state, m_detection, m_realtime);
+    connect(realtime, &RealtimePage::sourceChangeRequested, this, [this](bool cameraInput) {
+        if (!m_realtime->enabled() && !cameraInput) return;
+        m_replay->clear();
+        m_detection->stop();
+        { QSignalBlocker block(m_devices); m_devices->disconnectDevice(); }
+        m_realtime->releaseInput();
+        m_detection->setRealtimeMode(false);
+        auto mode = findChild<QPushButton *>("scenarioMenu");
+        mode->setEnabled(true);
+        mode->setText("UI 样例 ▾");
+        m_backendStatus->setText("参考图 · 未接入推理");
+    });
+    connect(realtime->camera, &CameraStream::sessionClosed, this, [this, realtime] {
+        if (realtime->cameraSelected()) endRealtimeInput(m_realtime->sessionId());
+    });
+    m_pages->addWidget(realtime);
+    connect(realtime, &RealtimePage::cameraModeChanged, this, [this, mode](bool live) {
+        m_state->cameraInput = live;
+        m_state->cameraStreaming = false;
+        m_state->cameraName = "相机输入";
+        m_state->cameraDetail = "等待开始采集";
+        emit m_state->cameraChanged();
+        m_backendStatus->setText(live ? "摄像头 · 等待姿态服务" : "参考图 · 未接入推理");
+        mode->setEnabled(!live);
+        mode->setText(live ? "相机输入" : "UI 样例 ▾");
+        setWindowTitle(live ? "PoseLab · 相机采集与录像" : "PoseLab · 动作捕捉检测系统 · UI 样例");
+    });
+    connect(realtime, &RealtimePage::captureSourceChanged, this, [this](const QString &name) {
+        m_state->cameraName = name.isEmpty() ? "未连接相机" : name;
+        m_state->cameraDetail = name.isEmpty() ? "等待开始采集" : "正在连接";
+        m_state->cameraStreaming = false;
+        emit m_state->cameraChanged();
+    });
+    connect(realtime->camera, &ui::CameraStream::captureMeasured, this,
+            [this](QSize size, double fps, const QString &) {
+        m_state->cameraStreaming = true;
+        m_state->cameraDetail = QString("%1×%2 · %3 fps").arg(size.width()).arg(size.height())
+                                   .arg(fps,0,'f',1);
+        emit m_state->cameraChanged();
+    });
+    connect(realtime->camera, &ui::CameraStream::statusChanged, this, [this](const QString &message) {
+        m_state->cameraStreaming = false;
+        m_state->cameraDetail = message;
+        emit m_state->cameraChanged();
+    });
+    m_pages->addWidget(new DevicePage(m_state, m_devices, realtime));
     m_pages->addWidget(new DetectionConfigPage(m_state, m_settings));
-    m_pages->addWidget(new PlaybackPage(m_state, m_sessions));
+    auto playback = new PlaybackPage(m_state, m_sessions);
+    m_pages->addWidget(playback);
+    connect(realtime, &RealtimePage::openRecordingRequested, this, [this, playback](const QString &path) {
+        navigate(PageId::Playback);
+        playback->openRecording(path);
+    });
     m_pages->addWidget(new AnalysisPage(m_state, m_sessions));
     m_pages->addWidget(new SettingsPage(m_state, m_settings));
     right->addWidget(m_pages, 1);
@@ -162,7 +213,7 @@ QString MainWindow::beginRealtimeInput(const QString &sourceName) {
 }
 QString MainWindow::activateRealtimeInput(const QString &sourceName) {
     m_detection->stop();
-    m_devices->disconnectDevice(); // Cancel any outstanding sample-device connection.
+    { QSignalBlocker block(m_devices); m_devices->disconnectDevice(); }
     m_detection->setRealtimeMode();
     auto mode = findChild<QPushButton *>("scenarioMenu");
     mode->setEnabled(false);
@@ -174,11 +225,14 @@ QString MainWindow::activateRealtimeInput(const QString &sourceName) {
 void MainWindow::endRealtimeInput(const QString &sessionToken) {
     if (sessionToken.isEmpty() || sessionToken != m_realtime->sessionId())
         return;
-    m_devices->disconnectDevice();
+    { QSignalBlocker block(m_devices); m_devices->disconnectDevice(); }
 }
 bool MainWindow::startPoseReplay(const QString &path, QString &error) {
     if (!m_replay->load(path, error))
         return false;
+    findChild<RealtimePage *>()->selectPoseOnly();
+    m_state->cameraInput = false;
+    emit m_state->cameraChanged();
     activateRealtimeInput(path.startsWith(":/fixtures/") ? "合成姿态回放" : "姿态文件回放");
     return true;
 }
@@ -205,7 +259,7 @@ PageId MainWindow::currentPage() const {
     return static_cast<PageId>(m_pages->currentIndex());
 }
 void MainWindow::setScenario(const QString &scenario) {
-    if (m_realtime->enabled())
+    if (m_realtime->enabled() || m_state->cameraInput)
         return;
     m_settings->setFailSave(scenario == "config-error");
     m_devices->setFailConnection(scenario == "connection-error");
