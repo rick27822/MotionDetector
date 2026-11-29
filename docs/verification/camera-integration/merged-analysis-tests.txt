@@ -1,0 +1,15 @@
+Test project /Users/cherry/Desktop/project/motionDetecter/build-analysis
+    Start 1: analysis_mock_contract
+1/5 Test #1: analysis_mock_contract ...........   Passed    0.44 sec
+    Start 2: offline_analysis
+2/5 Test #2: offline_analysis .................   Passed    0.26 sec
+    Start 3: camera_time_contract
+3/5 Test #3: camera_time_contract .............   Passed    0.27 sec
+    Start 4: offline_quality_rules
+4/5 Test #4: offline_quality_rules ............   Passed    0.28 sec
+    Start 5: realtime_action_hints
+5/5 Test #5: realtime_action_hints ............   Passed    0.26 sec
+
+100% tests passed out of 5
+
+Total Test time (real) =   1.52 sec
