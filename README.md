@@ -2,7 +2,7 @@
 
 ## 当前集成版本（2026-11-29）
 
-开发分支：`codex/ui-camera-integration`。在 UI 提交 `823175a` 上整合孙梁相机分支 `7951e59` 的模块及 P1/P2/P4/P6 补丁，并补齐 Mac 设备枚举、运行路径发现、输入源切换与回放错误恢复。
+主分支已整合本次成果；开发来源：`codex/ui-camera-integration`。在 UI 提交 `823175a` 上整合孙梁相机分支 `7951e59` 的模块及 P1/P2/P4/P6 补丁，并补齐 Mac 设备枚举、运行路径发现、输入源切换与回放错误恢复。
 
 - P1 可选择电脑摄像头、手机扫码、RTSP 或明确标注的演示视频，保存 H.264 MP4 和逐帧索引。
 - P2 可发现本机摄像头、显示手机配对码、实际收帧尺寸和帧率，并与 P1 共用采集会话。
@@ -31,6 +31,18 @@ python3 motiondetecter/tools/package_macos.py \
 ```
 
 普通 CTest 包含不需要设备的 UI 检查；设置相机环境变量后可额外运行进程、录像和配置联调检查。详细步骤、来源和验收边界见 [相机集成交接](docs/相机集成交接_2026-11-29.md)。以下内容保留阶段一和 P1 的历史说明，当前状态以本节及最新验收记录为准。
+
+## 分析模块与独立测试
+
+仓库根目录保留陈艺夫的纯 C++ 分析工程，桌面 UI 位于 `motiondetecter/`，两者分别构建。第一至三周的接口、离线分析、实验评分、实时提示及测试记录见 [第一周](docs/week01-m0.md)、[第二周](docs/week02-analysis.md)、[第三周](docs/week03-realtime.md)。评分规则默认禁用，业务持久化与正式导出仍待完成。
+
+```sh
+cmake -S . -B build-analysis -DCMAKE_BUILD_TYPE=Release
+cmake --build build-analysis -j 4
+ctest --test-dir build-analysis --output-on-failure
+```
+
+Windows 使用匹配的 MSVC/Qt 工具链；Qt 小型集成验证见 [qt_smoke](validation/qt_smoke/README.md)。桌面 UI 的构建入口使用上文 `cmake -S motiondetecter`。
 
 源码与联调分支：`feat/chenkerui-ui-stage1`。本次在六页 UI 基础上接入陈艺夫第三周实时动作提示服务。
 
