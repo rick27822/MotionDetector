@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "recordingId": "352eac2979ed4bb4a7462b2ab006ec16",
+  "sessionId": "c0316a22b2d04bc395aebed227447b16",
+  "frames": 96,
+  "timeBase": [
+    1,
+    90000
+  ],
+  "sourceSize": [
+    320,
+    240
+  ],
+  "codec": "h264",
+  "video": "video.mp4",
+  "frameIndex": "frames.jsonl",
+  "endReason": "stopped",
+  "framesWithAngles": 93
+}
