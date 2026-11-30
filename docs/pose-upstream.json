@@ -1,0 +1,31 @@
+{
+  "sourceCommit": "4d0cd66e833b2449debdacdc7959ad9ee1f5a134",
+  "sourceArchive": "PoseModule-v1.1-src.zip",
+  "archiveSha256": "4392dd76546c0a8cb67b7e40c70afba23be095671b8ab92385d78890a38199b3",
+  "upstreamFilesSha256": {
+    "core/Mat.h": "de6302e5b850a8596a36595c87d2c17ded22d8b04c062497cfe021ed597d4f73",
+    "core/SyntheticBody.h": "a491e185a991f0cc1c0d0a15f171db658a1a7ae130faf2189155078f550deb05",
+    "core/SyntheticBody.cpp": "5d973da46fb6bbc5e5f770566d025b8fe5eb79341a6f5db1ab655d47dbed1572",
+    "modules/pose/IPoseEstimator.h": "a943af2746ff0017417ef03b40b86b4f8760f289b5c322a74ec6c0ab7af561fd",
+    "modules/pose/PoseWorker.cpp": "26c1f320e5b167a8fe745e0c6a0662e91d166fbe59d8a9dbc22ab03aff88f9dc",
+    "modules/pose/JointAngleCalculator.h": "2464d3753bf261da26e228a47aba8c2b6e7d9f2e8c75227b6b586d38993631bc",
+    "modules/pose/SyntheticBackend.cpp": "1a2ac9f60716df67025c09554ded897c308dfd88cb61abd4d852fedfe4379bb4",
+    "modules/pose/OnnxBackend.h": "726b0c722764b6a7d0b58d4c1b0f4a2a110201115aaec1e0b5945610ca6f4a7e",
+    "modules/pose/PoseWorker.h": "d571187d3c4edcc82061895ae5042b3ab9a1dfc9812fadc8b629a0f1f906fd96",
+    "modules/pose/OnnxBackend.cpp": "57820dbb3ffe4a21080c3da1611fadbdc68954c1e9c77c159dbb70237496acfb",
+    "modules/pose/JointAngleCalculator.cpp": "f570b24f2480c17c630ca49e96cd5165c141c389afb9940b73a15444e7848115",
+    "modules/pose/SyntheticBackend.h": "14c80744366a0930594869bf8b9cbaa268ae7d3edec180c01691f9d41d010cfc",
+    "modules/pose/PoseEngine.cpp": "490f7140fef5afed23d57e381653a9a2a7896e36e4d33eb77ea625388ebe46c1",
+    "modules/pose/IPoseBackend.h": "d4d4d771ce1e1e15b8f9935cbcbd1a1514cf273a53ba2860ffc2bb8c859653c0",
+    "modules/pose/PoseEngine.h": "1ee22ccf7aab8eca0347193451e50ef261982df40954f249bfff95ec58a85108",
+    "modules/pose/onnx/ort_shim.h": "9056ed9eedf9dfb9c2a0ca3ad073f128fb9a0590ce4a13eb9b3efbf80a354ecc",
+    "modules/pose/onnx/onnxruntime_c_api.h": "573a117ae6b83ead7f53da6cedaa0d7b7d9cdb45c0ba4726bac9081e67696a82"
+  },
+  "note": "Import source only; regenerate moc with current Qt. Integration patches documented in pose handoff.",
+  "modifiedUpstreamFiles": [
+    "modules/pose/PoseWorker.cpp",
+    "modules/pose/PoseWorker.h",
+    "modules/pose/OnnxBackend.cpp"
+  ],
+  "activeIntegration": "UI PosePipeline -> PoseWorker.configureBackend/estimateFrame; original PoseEngine not compiled into desktop target"
+}

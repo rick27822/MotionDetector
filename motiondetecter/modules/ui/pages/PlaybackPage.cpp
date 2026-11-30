@@ -235,6 +235,11 @@ void PlaybackPage::rebuild() {
 void PlaybackPage::refresh() {
     if (m_real) return;
     auto s = m_controller->current();
+    video->setReferenceImageEnabled(!s || s->synthetic);
+    video->setPose(s && !s->synthetic ? core::PoseResult{} : VideoView::referencePose());
+    video->setSourceNote(s && !s->synthetic ? "外部角度序列 · 无对应视频" : QString());
+    m_note->setText(s && !s->synthetic ? "外部角度时间轴 · 来源未核验 · 无对应视频或动态骨架"
+                                        : "合成角度样例 · 静态参考图");
     chart->setSamples(s ? s->samples : QVector<core::AngleSample>{});
     chart->setPosition(m_controller->position());
     video->setAvailable(s != nullptr);

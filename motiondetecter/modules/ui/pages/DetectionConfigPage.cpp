@@ -2,8 +2,10 @@
 #include <QButtonGroup>
 #include <QScrollArea>
 #include <QSignalBlocker>
+#include <QFileDialog>
+#include <QLineEdit>
 namespace ui {
-DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, QWidget *p)
+DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, PosePipeline *pipeline, QWidget *p)
     : QWidget(p), m_state(s) {
     setObjectName("page");
     auto outer = new QVBoxLayout(this);
@@ -23,8 +25,8 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, QWi
     models->setContentsMargins(0, 0, 0, 0);
     models->setSpacing(12);
     auto group = new QButtonGroup(this);
-    QStringList names = {"样例姿态源（当前）", "MoveNet Lightning", "HRNet-W48"};
-    QStringList descriptions = {"33 槽位 · 合成样例 · 不执行模型推理",
+    QStringList names = {"YOLOv8-pose / 合成联调", "MoveNet Lightning", "HRNet-W48"};
+    QStringList descriptions = {"COCO-17 映射至 33 槽位 · 使用下方服务入口",
                                 "17 关键点 · 真实后端尚未接入", "高精度 · 真实后端尚未接入"};
     for (int i = 0; i < 3; i++) {
         auto b = button("", "model");
@@ -46,17 +48,50 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, QWi
         else
             b->setEnabled(false);
         b->setToolTip(i == 0
-                          ? "BlazePose/MoveNet/HRNet 尚未作为真实后端接入；此卡片仅选择 UI 样例源"
+                          ? "实际可用后端为 YOLOv8-pose CPU；合成姿态需要显式启动"
                           : "真实模型尚未接入");
         models->addWidget(b, 1);
     }
     root->addWidget(modelRow);
+    auto live = new CardWidget("相机姿态服务", content, 14);
+    auto pathRow = new QHBoxLayout;
+    auto path = new QLineEdit(qEnvironmentVariable("MOCAP_POSE_MODEL"));
+    path->setObjectName("poseModelPath");
+    path->setPlaceholderText("选择 YOLOv8-pose ONNX 文件（CPU）");
+    auto choose = button("选择模型", "choosePoseModel");
+    pathRow->addWidget(path,1);
+    pathRow->addWidget(choose);
+    live->body->addLayout(pathRow);
+    auto actionsRow = new QHBoxLayout;
+    auto startOnnx = button("启动 ONNX 姿态", "startOnnxPose", "primary");
+    auto demo = button("合成姿态联调", "startSyntheticPose");
+    demo->setToolTip("仅对演示视频启用；生成测试关键点，不识别人像");
+    auto stop = button("停止姿态", "stopPosePipeline");
+    actionsRow->addWidget(startOnnx);
+    actionsRow->addWidget(demo);
+    actionsRow->addWidget(stop);
+    actionsRow->addStretch();
+    live->body->addLayout(actionsRow);
+    auto status = label(pipeline->status(), true);
+    status->setObjectName("posePipelineStatus");
+    status->setWordWrap(true);
+    live->body->addWidget(status);
+    live->body->addWidget(label("先在 P1 或 P2 启动相机；ONNX 需匹配模型和 ONNX Runtime，加载失败不会切换为合成姿态。",true));
+    connect(choose,&QPushButton::clicked,this,[this,path] {
+        const auto file = QFileDialog::getOpenFileName(this,"选择 YOLOv8-pose ONNX",{},"ONNX 模型 (*.onnx)");
+        if (!file.isEmpty()) path->setText(file);
+    });
+    connect(startOnnx,&QPushButton::clicked,this,[this,path] { emit poseStartRequested(path->text().trimmed(),false); });
+    connect(demo,&QPushButton::clicked,this,[this] { emit poseStartRequested({},true); });
+    connect(stop,&QPushButton::clicked,this,&DetectionConfigPage::poseStopRequested);
+    connect(pipeline,&PosePipeline::stateChanged,this,[pipeline,status] { status->setText(pipeline->status()); });
+    root->addWidget(live);
     auto mid = new QHBoxLayout;
     mid->setSpacing(20);
     auto params = new CardWidget("检测参数", content);
     params->setFixedHeight(229);
     params->body->setSpacing(12);
-    m_conf = new SliderField("置信度阈值（样例参数）", "confidenceSlider", 50);
+    m_conf = new SliderField("关键点置信度阈值", "confidenceSlider", 50);
     auto nms = new SliderField("NMS 阈值 · 后端未支持", "nmsSlider", 30);
     nms->setEnabled(false);
     nms->setToolTip("现有后端未提供 NMS 参数生效确认");
@@ -97,16 +132,16 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, QWi
         r->addStretch();
         points->body->addLayout(r);
     }
-    auto nose = button("鼻（样例未启用）", "noseUnavailable");
+    auto nose = m_nose = button("启用鼻关键点与颈部角度", "enableNose");
+    nose->setCheckable(true);
     nose->setFixedHeight(26);
     nose->setStyleSheet("padding:4px 9px;font-size:11px;");
-    nose->setEnabled(false);
-    nose->setToolTip("真实关键点预设将在姿态模块接入后启用");
+    nose->setToolTip("保存后下发；躯干倾角由肩髋中点计算，不依赖鼻关键点");
     points->body->addWidget(nose, 0, Qt::AlignLeft);
     mid->addWidget(points, 1, Qt::AlignTop);
     root->addLayout(mid);
     auto actions = new QHBoxLayout;
-    m_status = label("当前为样例草稿；保存仅验证配置交互与本机持久化。", true);
+    m_status = label("保存后更新姿态服务配置；模型是否加载成功以上方状态为准。", true);
     m_status->setWordWrap(true);
     actions->addWidget(m_status, 1);
     auto reset = button("恢复默认", "resetPoseConfig");
@@ -137,6 +172,7 @@ UiConfig DetectionConfigPage::draft() const {
     c.confidence = m_conf->slider->value() / 100.f;
     c.smoothing = m_smoothing->slider->value() / 100.f;
     c.interpolate = m_interpolate->isChecked();
+    c.nose = m_nose->isChecked();
     c.enabledPoints.clear();
     for (auto it = m_points.begin(); it != m_points.end(); ++it)
         if (it.value()->isChecked())
@@ -147,6 +183,7 @@ void DetectionConfigPage::load(const UiConfig &c) {
     m_conf->setValue(qRound(c.confidence * 100));
     m_smoothing->setValue(qRound(c.smoothing * 100));
     m_interpolate->setChecked(c.interpolate);
+    m_nose->setChecked(c.nose);
     for (auto it = m_points.begin(); it != m_points.end(); ++it) {
         QSignalBlocker blocker(it.value());
         it.value()->setChecked(c.enabledPoints.contains(it.key()));

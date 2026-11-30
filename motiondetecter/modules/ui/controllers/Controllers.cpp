@@ -1,15 +1,17 @@
 #include "Controllers.h"
-#include "modules/ui/adapters/AnalysisM0Adapter.h"
+#include "modules/ui/adapters/OfflineAnalysisAdapter.h"
 #include "modules/ui/adapters/PoseSampleReader.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUuid>
 #include <cmath>
+#include <limits>
 namespace ui {
 QJsonObject UiConfig::toJson() const {
     return {{"schemaVersion", 1},
@@ -246,7 +248,7 @@ qint64 DetectionController::recordingMs() const {
 }
 SessionController::SessionController(AppState *s, QString d, QObject *p)
     : QObject(p), m_state(s), m_directory(std::move(d)),
-      m_analysis(std::make_unique<AnalysisM0Adapter>()) {
+      m_analysis(std::make_unique<OfflineAnalysisAdapter>()) {
     QVector<core::AngleSample> samples;
     if (!PoseSampleReader::readSeries(":/fixtures/series.jsonl", samples, m_loadError))
         return;
@@ -394,10 +396,51 @@ AnalysisViewData SessionController::analysis() const {
     auto s = current();
     return s ? m_analysis->analyze(s->samples) : AnalysisViewData{};
 }
+bool SessionController::importAngles(const QString &path) {
+    QString error;
+    QVector<core::AngleSample> samples;
+    if (QFileInfo(path).size()>16*1024*1024) error="离线输入超过16MB，请先截取短片段";
+    else if (path.endsWith(".jsonl",Qt::CaseInsensitive))
+        PoseSampleReader::readSeries(path,samples,error);
+    else {
+        QVector<core::PoseResult> poses;
+        if (PoseSampleReader::readPoses(path,poses,error))
+            for (const auto &pose : poses)
+                samples.append(core::AngleSample{pose.timestampMs,pose.angles,
+                                                pose.detected ? pose.validAngles : 0u});
+    }
+    if (error.isEmpty() && samples.size()>15000) error="离线输入超过15000帧，请先截取短片段";
+    if (error.isEmpty() && !samples.isEmpty() && samples.last().t>std::numeric_limits<int>::max())
+        error="角度时间超过当前播放器范围，请先将片段时间归零";
+    if (error.isEmpty()) {
+        const auto result=m_analysis->analyze(samples);
+        if (!result.valid) error="无法分析左膝序列："+result.error;
+    }
+    if (!error.isEmpty()) { emit feedback("导入失败："+error,false); return false; }
+    DemoSession session;
+    session.id="import-"+QUuid::createUuid().toString(QUuid::WithoutBraces);
+    session.name=QFileInfo(path).fileName();
+    session.date=QDateTime::currentDateTime().toString("MM-dd HH:mm");
+    session.synthetic=false;
+    session.status="外部角度 · 来源未核验 · 本次运行";
+    session.durationMs=qMax<qint64>(1,samples.last().t);
+    session.samples=std::move(samples);
+    m_timer.stop();
+    m_playing=false;
+    m_position=0;
+    m_state->sessions.prepend(session);
+    m_state->sessionId=session.id;
+    emit m_state->sessionsChanged();
+    emit m_state->sessionChanged();
+    emit playbackChanged(false);
+    emit positionChanged(0,session.durationMs);
+    emit feedback("角度文件已导入；当前会话仅在本次运行保留，数据来源未核验。",true);
+    return true;
+}
 bool SessionController::exportSample(const QString &path, bool csv) {
     auto s = current();
     if (!s) {
-        emit feedback("没有可导出的样例会话", false);
+        emit feedback("没有可导出的会话", false);
         return false;
     }
     if (m_failExport) {
@@ -415,29 +458,29 @@ bool SessionController::exportSample(const QString &path, bool csv) {
             for (auto j :
                  {core::JointAngle::LeftKnee, core::JointAngle::RightKnee, core::JointAngle::Trunk})
                 line += "," + (p.hasAngle(j) ? QString::number(p.angle(j), 'f', 3) : QString());
-            data += line.toUtf8() + ",synthetic-ui-sample\n";
+            data += line.toUtf8() + (s->synthetic ? ",synthetic-ui-sample\n" : ",external-unverified\n");
         }
     } else {
         auto a = analysis();
-        QString html =
-            QString("<!doctype html><html lang='zh-CN'><meta charset='utf-8'><title>PoseLab "
-                    "界面样例报告</title><style>body{font:16px "
-                    "-apple-system,sans-serif;max-width:800px;margin:60px "
-                    "auto;line-height:1.8;color:#222}h1{color:#ce6b00}.note{background:#fff0d9;"
-                    "padding:16px}table{border-collapse:collapse}td{padding:8px 30px 8px "
-                    "0}</style><h1>PoseLab · 界面样例报告</h1><p class='note'>本报告仅验证 UI "
-                    "导出流程。数据来自合成角度样例；指标来自 M0 固定 "
-                    "Mock；不代表真人动作评估。</p><h2>%1</h2><p>会话：%2 · "
-                    "采样点：%3</p><table><tr><td>样例评分（10分制换算）</td><td>%4 / "
-                    "100</td></tr><tr><td>样例最大膝角</td><td>%5°</td></tr><tr><td>样例活动度</"
-                    "td><td>%6°</td></tr><tr><td>样例峰值角速度</td><td>%7°/s</td></tr></"
-                    "table><p>当前未接入真实采集、真实推理或真实评分服务。</p></html>")
-                .arg(s->name.toHtmlEscaped(), s->id.toHtmlEscaped())
-                .arg(s->samples.size())
-                .arg(a.scorePercent)
-                .arg(a.maximum)
-                .arg(a.rom)
-                .arg(a.peakSpeed);
+        const auto numeric=[](bool available,double value,const QString &unit) {
+            return available ? QString::number(value,'f',2)+unit : QString("不可用");
+        };
+        QString html=QString("<!doctype html><html lang='zh-CN'><meta charset='utf-8'>"
+            "<title>PoseLab 离线指标摘要</title><style>body{font:16px sans-serif;max-width:800px;"
+            "margin:50px auto;line-height:1.8}td{padding:6px 24px}.note{background:#fff0d9;padding:16px}"
+            "</style><h1>PoseLab · 离线指标摘要</h1><p class='note'>数据：%1。指标由陈艺夫离线算法计算；"
+            "评分规则尚未启用。本摘要由UI导出，正式报告服务仍待接入。</p><h2>%2</h2><p>会话：%3 · 采样点：%4</p>")
+            .arg(s->synthetic ? "合成样例，不用于真人评估" : "外部文件，来源未核验",
+                 s->name.toHtmlEscaped(),s->id.toHtmlEscaped()).arg(s->samples.size());
+        html+="<table>";
+        const QList<QPair<QString,QString>> rows={
+            {"最大左膝角",numeric(a.valid,a.maximum,"°")},{"左膝ROM",numeric(a.valid,a.rom,"°")},
+            {"峰值角速度",numeric(a.valid&&a.speedAvailable,a.peakSpeed,"°/s")},
+            {"双膝ROM对称性",numeric(a.valid&&a.symmetryAvailable,a.symmetryPercent,"%")},
+            {"完整动作次数",a.valid ? QString::number(a.repetitions) : "不可用"},
+            {"综合评分",a.scoreAvailable ? numeric(true,a.scorePercent,"/100") : "未评分"}};
+        for (const auto &row:rows) html+="<tr><td>"+row.first+"</td><td>"+row.second+"</td></tr>";
+        html+="</table><p>算法规则版本："+a.ruleVersion.toHtmlEscaped()+"</p></html>";
         data = html.toUtf8();
     }
     QSaveFile file(path);
@@ -449,7 +492,7 @@ bool SessionController::exportSample(const QString &path, bool csv) {
         emit feedback("导出失败：" + file.errorString(), false);
         return false;
     }
-    emit feedback("样例文件已导出：" + path, true);
+    emit feedback("文件已导出：" + path, true);
     return true;
 }
 void SessionController::restoreSamples() {

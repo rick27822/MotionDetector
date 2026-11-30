@@ -175,7 +175,7 @@ void RealtimeController::accept(const core::PoseResult &pose, const QString &tok
     } else {
         m_receivedAt = receivedAt;
         m_poseTimestamp = clean.timestampMs;
-        if (r.code == motion::RealtimeHintCode::DataLost)
+        if (!clean.detected)
             clearPose();
         else
             m_pose = clean;
@@ -211,7 +211,7 @@ void RealtimeController::poll() {
     const auto now = m_poseTimestamp > std::numeric_limits<qint64>::max() - elapsed
                          ? std::numeric_limits<qint64>::max() : m_poseTimestamp + elapsed;
     const auto r = m_service.poll(now);
-    if (r.code == motion::RealtimeHintCode::DataLost)
+    if (r.code == motion::RealtimeHintCode::DataLost && elapsed > 500)
         clearPose();
     publish(r);
 }

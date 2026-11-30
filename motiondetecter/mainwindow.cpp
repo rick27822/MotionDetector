@@ -27,6 +27,11 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
     m_detection = new DetectionController(m_state, this);
     m_realtime = new RealtimeController(m_state, this);
     m_replay = new PoseReplay(m_realtime, this);
+    m_posePipeline = new PosePipeline(this);
+    connect(m_posePipeline,&PosePipeline::stateChanged,this,[this] {
+        m_state->poseStatus=m_posePipeline->status();
+        emit m_state->poseChanged();
+    });
     m_sessions = new SessionController(m_state, path, this);
     auto central = new QWidget;
     central->setFocusPolicy(Qt::StrongFocus);
@@ -104,6 +109,8 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
     m_pages->setObjectName("pages");
     auto realtime = new RealtimePage(m_state, m_detection, m_realtime);
     connect(realtime, &RealtimePage::sourceChangeRequested, this, [this](bool cameraInput) {
+        m_poseRequested = false;
+        m_posePipeline->stop();
         if (!m_realtime->enabled() && !cameraInput) return;
         m_replay->clear();
         m_detection->stop();
@@ -116,7 +123,24 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
         m_backendStatus->setText("参考图 · 未接入推理");
     });
     connect(realtime->camera, &CameraStream::sessionClosed, this, [this, realtime] {
+        m_posePipeline->interruptSource();
         if (realtime->cameraSelected()) endRealtimeInput(m_realtime->sessionId());
+    });
+    connect(realtime->camera, &camera::ICameraSource::sourceFrameReady, m_posePipeline, &PosePipeline::submit);
+    connect(m_posePipeline, &PosePipeline::sourceStarted, this, [this, realtime](const QString &) {
+        m_poseToken = beginRealtimeInput(m_poseSynthetic ? "合成姿态（不识别人像）" : "YOLOv8-pose · CPU");
+        realtime->setInferencePreview(true);
+    });
+    connect(m_posePipeline, &PosePipeline::sourceEnded, this, [this, realtime] {
+        realtime->setInferencePreview(false);
+        endRealtimeInput(m_poseToken);
+        m_poseToken.clear();
+    });
+    connect(m_posePipeline, &PosePipeline::resultReady, this,
+            [this,realtime](const core::PoseResult &result, const QImage &image, const QString &session) {
+        if (m_poseToken.isEmpty()) return;
+        realtime->presentPoseFrame(image,session,result.frameId,result.timestampMs);
+        m_realtime->onPoseReady(result,m_poseToken);
     });
     m_pages->addWidget(realtime);
     connect(realtime, &RealtimePage::cameraModeChanged, this, [this, mode](bool live) {
@@ -149,7 +173,16 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
         emit m_state->cameraChanged();
     });
     m_pages->addWidget(new DevicePage(m_state, m_devices, realtime));
-    m_pages->addWidget(new DetectionConfigPage(m_state, m_settings));
+    auto poseConfig = new DetectionConfigPage(m_state, m_settings, m_posePipeline);
+    m_pages->addWidget(poseConfig);
+    connect(poseConfig,&DetectionConfigPage::poseStartRequested,this,&MainWindow::startCameraPose);
+    connect(poseConfig,&DetectionConfigPage::poseStopRequested,this,[this] {
+        m_poseRequested = false;
+        m_posePipeline->stop();
+    });
+    connect(m_state,&AppState::configChanged,this,[this] {
+        if (m_poseRequested) m_posePipeline->start(m_state->config,m_modelPath,m_poseSynthetic);
+    });
     auto playback = new PlaybackPage(m_state, m_sessions);
     m_pages->addWidget(playback);
     connect(realtime, &RealtimePage::openRecordingRequested, this, [this, playback](const QString &path) {
@@ -211,6 +244,21 @@ QString MainWindow::beginRealtimeInput(const QString &sourceName) {
     m_replay->clear();
     return activateRealtimeInput(sourceName);
 }
+void MainWindow::startCameraPose(const QString &modelPath, bool synthetic) {
+    auto page = findChild<RealtimePage *>();
+    if (!page->cameraSelected() || page->camera->deviceInfo().state != camera::ConnectionState::Streaming) {
+        showFeedback("请先在实时检测或设备连接页启动采集，收到画面后再启动姿态服务。",false);
+        return;
+    }
+    if (synthetic && page->camera->deviceInfo().protocol != "demo") {
+        showFeedback("合成姿态仅用于“演示视频”，请先在实时检测页切换画面来源。",false);
+        return;
+    }
+    m_poseRequested = true;
+    m_modelPath = modelPath;
+    m_poseSynthetic = synthetic;
+    m_posePipeline->start(m_state->config,modelPath,synthetic);
+}
 QString MainWindow::activateRealtimeInput(const QString &sourceName) {
     m_detection->stop();
     { QSignalBlocker block(m_devices); m_devices->disconnectDevice(); }
@@ -230,6 +278,8 @@ void MainWindow::endRealtimeInput(const QString &sessionToken) {
 bool MainWindow::startPoseReplay(const QString &path, QString &error) {
     if (!m_replay->load(path, error))
         return false;
+    m_poseRequested = false;
+    m_posePipeline->stop();
     findChild<RealtimePage *>()->selectPoseOnly();
     m_state->cameraInput = false;
     emit m_state->cameraChanged();

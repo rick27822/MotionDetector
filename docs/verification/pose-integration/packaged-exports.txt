@@ -1,0 +1,3 @@
+Packaged app from /private/tmp: exit 0
+CSV: 382 samples, synthetic-ui-sample provenance
+HTML: Offline AnalysisEngine metrics; quality score unavailable

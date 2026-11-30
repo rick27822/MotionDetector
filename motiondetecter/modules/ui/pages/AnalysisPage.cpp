@@ -1,7 +1,9 @@
 #include "AnalysisPage.h"
+#include "modules/ui/adapters/OfflineAnalysisAdapter.h"
 #include <QDir>
 #include <QFileDialog>
 #include <QProgressBar>
+#include <QSignalBlocker>
 namespace ui {
 AnalysisPage::AnalysisPage(AppState *s, SessionController *c, QWidget *p)
     : QWidget(p), m_state(s), m_controller(c) {
@@ -9,21 +11,37 @@ AnalysisPage::AnalysisPage(AppState *s, SessionController *c, QWidget *p)
     auto root = new QVBoxLayout(this);
     root->setContentsMargins(24, 24, 24, 24);
     root->setSpacing(20);
+    auto selection=new QHBoxLayout;
+    m_sessionChoice=new QComboBox;
+    m_sessionChoice->setObjectName("analysisSession");
+    auto import=button("导入角度文件", "importAnalysisAngles");
+    selection->addWidget(m_sessionChoice,1);
+    selection->addWidget(import);
+    root->addLayout(selection);
+    connect(m_sessionChoice,&QComboBox::currentIndexChanged,this,[this] {
+        m_controller->select(m_sessionChoice->currentData().toString());
+    });
+    connect(import,&QPushButton::clicked,this,[this] {
+        const auto path=QFileDialog::getOpenFileName(this,"导入姿态JSON或角度JSONL",{},"角度数据 (*.json *.jsonl)");
+        if (!path.isEmpty()) m_controller->importAngles(path);
+    });
     auto metrics = new QHBoxLayout;
     metrics->setSpacing(16);
-    QStringList names = {"最大膝关节角度", "活动度 ROM", "峰值角速度", "左右对称性"};
+    QStringList names = {"最大左膝角度", "左膝 ROM", "峰值角速度", "双膝ROM对称性"};
     for (int i = 0; i < 4; i++) {
         auto card = new CardWidget({}, this, 16);
         card->setFixedHeight(104);
         card->body->setSpacing(5);
         card->body->addWidget(label(names[i], true));
         auto value = label("—");
+        value->setObjectName(QString("analysisMetric%1").arg(i));
         value->setProperty("role", "metric");
         if (i == 3)
             value->setStyleSheet("color:#00E5FF;font-size:27px;font-weight:600;");
         m_metrics.append(value);
         card->body->addWidget(value);
-        auto delta = label("M0 固定模拟指标", true);
+        auto delta = label("", true);
+        m_metricNotes.append(delta);
         delta->setStyleSheet("font-size:10px;color:#00D776;");
         card->body->addWidget(delta);
         metrics->addWidget(card, 1);
@@ -61,35 +79,19 @@ AnalysisPage::AnalysisPage(AppState *s, SessionController *c, QWidget *p)
     m_ring = new ScoreRing;
     m_ring->setMinimumHeight(130);
     score->body->addWidget(m_ring, 1);
-    auto desc = label("模拟评分 · 由 10 分制换算\n未接入真实动作评判", true);
+    auto desc = m_scoreNote = label("评分规则尚未启用", true);
+    desc->setObjectName("analysisScoreNote");
     desc->setStyleSheet("font-size:10px;color:#A1A1AA;");
     desc->setAlignment(Qt::AlignCenter);
     score->body->addWidget(desc);
     right->addWidget(score);
-    auto history = new CardWidget("历史会话对比 · 样例", this, 18);
+    auto history = new CardWidget("会话最大左膝角", this, 18);
     history->body->setSpacing(12);
-    QStringList ids = {"#040", "#041", "#042 本次"};
-    QList<int> values = {96, 104, 112};
-    for (int i = 0; i < 3; i++) {
-        auto r = new QHBoxLayout;
-        auto name = label(ids[i], true);
-        if (i == 2)
-            name->setStyleSheet("color:#FF8800;font-size:11px;");
-        r->addWidget(name);
-        r->addStretch();
-        r->addWidget(label(QString::number(values[i]) + "°", true));
-        history->body->addLayout(r);
-        auto bar = new QProgressBar;
-        bar->setRange(0, 130);
-        bar->setValue(values[i]);
-        bar->setTextVisible(false);
-        bar->setFixedHeight(6);
-        bar->setStyleSheet(QString("QProgressBar{background:#1C1C1E;border:0;border-radius:3px;}"
-                                   "QProgressBar::chunk{background:%1;border-radius:3px;}")
-                               .arg(i == 2 ? "#FF8800" : "#626269"));
-        history->body->addWidget(bar);
-    }
-    auto note = label("固定视觉样例，非当前会话的真实历史。", true);
+    auto historyRows=new QWidget;
+    m_history=new QVBoxLayout(historyRows);
+    m_history->setContentsMargins(0,0,0,0);
+    history->body->addWidget(historyRows);
+    auto note = label("按当前会话序列计算；合成样例和外部文件分别标注。", true);
     note->setWordWrap(true);
     note->setStyleSheet("font-size:10px;color:#71717A;");
     history->body->addWidget(note);
@@ -97,8 +99,8 @@ AnalysisPage::AnalysisPage(AppState *s, SessionController *c, QWidget *p)
     right->addWidget(history, 1);
     auto actions = new QHBoxLayout;
     actions->setSpacing(10);
-    m_report = button("导出样例报告", "exportReport", "primary");
-    m_csv = button("导出样例 CSV", "exportCsv");
+    m_report = button("导出指标摘要", "exportReport", "primary");
+    m_csv = button("导出角度 CSV", "exportCsv");
     actions->addWidget(m_report);
     actions->addWidget(m_csv);
     right->addLayout(actions);
@@ -126,12 +128,34 @@ void AnalysisPage::refresh() {
                           QString::number(a.rom, 'f', 0) + "°",
                           QString::number(a.peakSpeed, 'f', 0) + "°/s",
                           QString::number(a.symmetryPercent, 'f', 0) + "%"};
-    for (int i = 0; i < 4; i++)
-        m_metrics[i]->setText(a.valid ? values[i] : "—");
-    m_ring->setScore(a.valid ? a.scorePercent : -1, a.valid ? a.grade : "暂无数据");
-    m_status->setText(s ? "会话：" + s->name +
-                              " · 合成角度序列；指标来自 M0 固定 Mock，不构成真实分析结果。"
-                        : "暂无会话，请在实时检测页创建样例会话。");
+    const bool available[]={a.valid,a.valid,a.valid&&a.speedAvailable,a.valid&&a.symmetryAvailable};
+    const auto source=s ? (s->synthetic ? QString("合成样例") : QString("外部文件 · 来源未核验")) : QString();
+    for (int i = 0; i < 4; i++) {
+        m_metrics[i]->setText(available[i] ? values[i] : "—");
+        m_metricNotes[i]->setText(available[i] ? source+" · 离线实算" : "有效数据不足");
+    }
+    m_heading->setText("角度 · 时间曲线（"+source+"）");
+    m_ring->setScore(a.valid&&a.scoreAvailable ? a.scorePercent : -1,a.valid ? a.grade : "暂无数据");
+    m_scoreNote->setText("评分规则尚未启用\n完整动作次数："+(a.valid ? QString::number(a.repetitions) : "—"));
+    m_status->setText(s ? "会话："+s->name+" · "+source+"；陈艺夫离线算法计算。\n规则版本："+a.ruleVersion
+                        : "暂无会话，可导入角度文件进行离线分析。");
+    if (s&&!a.valid) m_status->setText("当前序列无法分析："+a.error);
+    {
+        QSignalBlocker block(m_sessionChoice);
+        m_sessionChoice->clear();
+        for (const auto &session:m_state->sessions)
+            m_sessionChoice->addItem(session.name+(session.synthetic ? " · 合成" : " · 外部"),session.id);
+        m_sessionChoice->setCurrentIndex(m_sessionChoice->findData(m_state->sessionId));
+    }
+    while (auto item=m_history->takeAt(0)) { delete item->widget(); delete item; }
+    for (const auto &session:m_state->sessions.mid(0,3)) {
+        auto provider=OfflineAnalysisAdapter{};
+        const auto metrics=provider.analyze(session.samples);
+        auto entry=label(session.name+" · "+(session.synthetic ? "合成" : "外部")+"\n"+
+                         (metrics.valid ? QString::number(metrics.maximum,'f',1)+"°" : "不可用"),true);
+        entry->setWordWrap(true);
+        m_history->addWidget(entry);
+    }
     m_csv->setEnabled(s != nullptr);
     m_report->setEnabled(s != nullptr);
 }
@@ -142,7 +166,7 @@ void AnalysisPage::exportFile(bool csv) {
     QString dir = m_state->config.storagePath;
     QDir().mkpath(dir);
     auto path = QFileDialog::getSaveFileName(
-        this, csv ? "导出合成角度样例 CSV" : "导出 UI 样例 HTML 报告",
+        this, csv ? "导出角度 CSV" : "导出离线指标 HTML 摘要",
         QDir(dir).filePath("PoseLab-" + s->id + (csv ? ".csv" : ".html")),
         csv ? "CSV 文件 (*.csv)" : "HTML 报告 (*.html)");
     if (!path.isEmpty())

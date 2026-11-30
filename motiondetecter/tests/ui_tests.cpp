@@ -1,7 +1,9 @@
 #include "mainwindow.h"
-#include "modules/ui/adapters/AnalysisM0Adapter.h"
+#include "modules/ui/adapters/OfflineAnalysisAdapter.h"
 #include "modules/ui/adapters/PoseSampleReader.h"
 #include "CameraRuntime.h"
+#include "modules/ui/controllers/PosePipeline.h"
+#include "modules/pose/PoseWorker.h"
 #include "modules/ui/pages/DetectionConfigPage.h"
 #include "modules/ui/pages/RealtimePage.h"
 #include "modules/ui/pages/PlaybackPage.h"
@@ -63,6 +65,176 @@ class UiTests : public QObject {
             c->onPoseReady(livePose(start + i * 200, angles[i]), token);
     }
   private slots:
+    void posePipelineExplicitBackendAndNoFallback() {
+        PosePipeline pipeline;
+        QTemporaryDir dir;
+        UiConfig config;
+        pipeline.start(config,dir.filePath("missing.onnx"),false);
+        QTRY_VERIFY_WITH_TIMEOUT(pipeline.status().startsWith("模型加载失败"),5000);
+        QVERIFY(!pipeline.ready());
+        QVERIFY(pipeline.backendName().isEmpty());
+        QSignalSpy poses(&pipeline,&PosePipeline::resultReady);
+        cv::Mat pixels(720,1280,CV_8UC3);
+        pipeline.submit(pixels,"capture",1,0);
+        QTest::qWait(30);
+        QCOMPARE(poses.size(),0);
+        const auto previous = qgetenv("MOCAP_ORT_LIBRARY");
+        qputenv("MOCAP_ORT_LIBRARY",dir.filePath("missing.dylib").toUtf8());
+        QFile model(dir.filePath("model.onnx"));
+        QVERIFY(model.open(QIODevice::WriteOnly));
+        model.write("missing runtime test");
+        model.close();
+        pipeline.start(config,model.fileName(),false);
+        QTRY_VERIFY_WITH_TIMEOUT(pipeline.status().contains("指定的 ONNX Runtime"),5000);
+        if (previous.isNull()) qunsetenv("MOCAP_ORT_LIBRARY"); else qputenv("MOCAP_ORT_LIBRARY",previous);
+        QVERIFY(!pipeline.ready());
+        pipeline.start(config,{},true);
+        QTRY_VERIFY_WITH_TIMEOUT(pipeline.ready(),5000);
+        QCOMPARE(pipeline.backendName(),QString("synthetic"));
+        QVERIFY(pipeline.status().contains("不识别人像"));
+    }
+    void posePipelineLatestFrameSourceIdentityAndStop() {
+        PosePipeline pipeline;
+        UiConfig config;
+        pipeline.start(config,{},true);
+        QTRY_VERIFY_WITH_TIMEOUT(pipeline.ready(),5000);
+        QVector<core::PoseResult> received;
+        QStringList sources;
+        connect(&pipeline,&PosePipeline::resultReady,this,
+                [&](const core::PoseResult &p,const QImage &image,const QString &session) {
+            received.append(p); sources.append(session);
+            QCOMPARE(image.size(),QSize(1280,720));
+            QCOMPARE(QThread::currentThread(),qApp->thread());
+        });
+        cv::Mat pixels(720,1280,CV_8UC3);
+        for (int i=0;i<1000;++i) pipeline.submit(pixels,"first",i,200+i);
+        QCOMPARE(pipeline.droppedFrames(),quint64(998));
+        QTRY_VERIFY_WITH_TIMEOUT(received.size()>=2,5000);
+        QCOMPARE(received.last().frameId,999);
+        QCOMPARE(received.last().timestampMs,qint64(1199));
+        QVERIFY(received.last().hasAngle(core::JointAngle::LeftKnee));
+        pipeline.submit(pixels,"first",1000,1400);
+        pipeline.submit(pixels,"second",3,20);
+        const auto before = received.size();
+        QTRY_VERIFY_WITH_TIMEOUT(received.size()>before,5000);
+        QCOMPARE(sources.last(),QString("second"));
+        QCOMPARE(received.last().frameId,3);
+        QCOMPARE(received.last().timestampMs,qint64(20));
+        pipeline.submit(pixels,"second",4,40);
+        pipeline.stop();
+        const auto stopped = received.size();
+        QTest::qWait(80);
+        QCOMPARE(received.size(),stopped);
+        QVERIFY(!pipeline.ready());
+    }
+    void poseWorkerDropoutsInterruptRealtimeRepetitions() {
+        pose::PoseWorker worker;
+        auto config=core::PoseConfig::defaults();
+        config.confidenceThreshold=.5f;
+        config.smoothingAlpha=1.f;
+        config.interpolateMissing=false;
+        config.useGpu=false;
+        QString error;
+        QVERIFY(worker.configureBackend(config,{},true,error));
+        AppState state;
+        RealtimeController realtime(&state);
+        realtime.beginInput("合成姿态12次联调");
+        const auto token=realtime.sessionId();
+        auto image=std::make_shared<const core::Mat>(1280,720);
+        int missing=0;
+        for (qint64 t=0;t<=12*4200;t+=200) {
+            auto result=worker.estimateFrame(image,t);
+            realtime.onPoseReady(result,token);
+            if (!result.hasAngle(core::JointAngle::LeftKnee)) ++missing;
+        }
+        // This source intentionally drops joints every 8s; interrupted movements
+        // must not be counted as all twelve geometric squat cycles.
+        QVERIFY(missing>0);
+        QVERIFY(realtime.result().completedReps>0);
+        QVERIFY(realtime.result().completedReps<12);
+        qInfo()<<"Synthetic 12 geometric cycles with intentional dropout:"<<realtime.result().completedReps
+               <<"completed reps; missing left-knee samples:"<<missing;
+    }
+    void posePipelineDropsExpiredInferenceAndKeepsOtherJoints() {
+        PosePipeline pipeline;
+        pipeline.start(UiConfig{}, {},true);
+        QTRY_VERIFY_WITH_TIMEOUT(pipeline.ready(),5000);
+        QSignalSpy poses(&pipeline,&PosePipeline::resultReady);
+        cv::Mat pixels(720,1280,CV_8UC3);
+        pipeline.submit(pixels,"capture",12,1000);
+        QThread::msleep(550);
+        QTRY_COMPARE_WITH_TIMEOUT(poses.size(),1,5000);
+        const auto expired=qvariant_cast<core::PoseResult>(poses.first()[0]);
+        QVERIFY(!expired.detected);
+        QCOMPARE(expired.validAngles,quint32(0));
+        AppState state;
+        RealtimeController live(&state);
+        live.beginInput("部分关节有效");
+        auto partial=livePose(0,170);
+        partial.validAngles=core::angleBit(core::JointAngle::Trunk);
+        live.onPoseReady(partial,live.sessionId());
+        QCOMPARE(live.result().code,motion::RealtimeHintCode::DataLost);
+        QVERIFY(live.pose().hasAngle(core::JointAngle::Trunk));
+        QVERIFY(live.pose().detected);
+        QTest::qWait(70);
+        QVERIFY(live.pose().hasAngle(core::JointAngle::Trunk));
+    }
+    void liveSyntheticPoseReachesHudRecordingAndReplay() {
+        if (!qEnvironmentVariableIsSet("POSELAB_CAMERA_DIR")) QSKIP("Requires camera runtime");
+        QTemporaryDir dir;
+        MainWindow w(dir.path());
+        w.show();
+        auto page = w.findChild<RealtimePage *>();
+        auto source = page->findChild<QComboBox *>("poseSampleSource");
+        source->setCurrentIndex(source->findData(-4));
+        QTRY_COMPARE_WITH_TIMEOUT(page->camera->deviceInfo().state,camera::ConnectionState::Streaming,10000);
+        auto config = w.state()->config;
+        config.resolution="1280 × 720";
+        QVERIFY(w.settings()->apply(config));
+        w.navigate(PageId::DetectionConfig);
+        w.findChild<QPushButton *>("startSyntheticPose")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(w.posePipeline()->ready(),5000);
+        QTRY_VERIFY_WITH_TIMEOUT(w.realtime()->pose().detected,5000);
+        QVERIFY(w.realtime()->pose().hasAngle(core::JointAngle::LeftKnee));
+        QCOMPARE(w.realtime()->pose().modelName,QString("synthetic"));
+        QVERIFY(w.findChild<QLabel *>("realtimeRepCount")->text().contains("累计次数"));
+        const auto token=w.realtime()->sessionId();
+        w.navigate(PageId::Realtime);
+        QJsonObject recording;
+        connect(page->camera,&CameraStream::recordingChanged,this,[&](const QJsonObject &e) {recording=e;});
+        QVERIFY(page->camera->startRecording(dir.path()));
+        QTRY_COMPARE_WITH_TIMEOUT(recording["state"].toString(),QString("started"),5000);
+        QTest::qWait(800);
+        snapshot(w,"live-synthetic-pose");
+        page->camera->stopRecording();
+        QTRY_COMPARE_WITH_TIMEOUT(recording["state"].toString(),QString("finished"),10000);
+        QVERIFY(recording["framesWithAngles"].toInt()>0);
+        auto playback = w.findChild<PlaybackPage *>();
+        auto player=playback->findChild<RecordingPlayer *>();
+        QSignalSpy decoded(player,&RecordingPlayer::frameReady);
+        playback->openRecording(recording["path"].toString());
+        QTRY_VERIFY_WITH_TIMEOUT(!decoded.isEmpty(),10000);
+        page->disconnectCamera();
+        QVERIFY(w.realtime()->sessionId().isEmpty());
+        QVERIFY(!w.realtime()->pose().detected);
+        page->findChild<QPushButton *>("toggleDetection")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(w.realtime()->pose().detected,10000);
+        QVERIFY(w.realtime()->sessionId()!=token);
+        w.navigate(PageId::DetectionConfig);
+        auto changed=w.state()->config;
+        changed.enabledPoints.removeAll("左膝");
+        QVERIFY(w.settings()->apply(changed));
+        QTRY_VERIFY_WITH_TIMEOUT(w.posePipeline()->ready(),5000);
+        QTRY_VERIFY_WITH_TIMEOUT(w.realtime()->pose().detected,5000);
+        QVERIFY(!w.realtime()->pose().hasAngle(core::JointAngle::LeftKnee));
+        snapshot(w,"pose-config-applied");
+        w.findChild<QPushButton *>("stopPosePipeline")->click();
+        QVERIFY(!w.posePipeline()->ready());
+        QVERIFY(w.realtime()->sessionId().isEmpty());
+        QString error;
+        QVERIFY(w.startPoseReplay(":/fixtures/pose.json",error));
+        QVERIFY(w.replay()->loaded());
+    }
     void cameraRuntimeDoesNotDependOnWorkingDirectory() {
         const auto before = camera::runtimeDirectory().absolutePath();
         const auto cwd = QDir::currentPath();
@@ -805,19 +977,90 @@ class UiTests : public QObject {
         QCOMPARE(out[0].t, 99);
         QVERIFY(!error.isEmpty());
     }
-    void m0AdaptationIsExplicitlySimulated() {
+    void offlineAnalysisComputesMetricsWithoutFabricatingScores() {
         QVector<core::AngleSample> samples;
         QString error;
         QVERIFY(PoseSampleReader::readSeries(":/fixtures/series.jsonl", samples, error));
         QCOMPARE(samples.size(), 382);
         QCOMPARE(samples.last().t, 12573);
-        AnalysisM0Adapter a;
+        OfflineAnalysisAdapter a;
         auto result = a.analyze(samples);
         QVERIFY(result.valid);
-        QVERIFY(result.simulated);
-        QCOMPARE(result.scorePercent, 80.);
-        QCOMPARE(result.symmetryPercent, 95.);
+        QVERIFY(!result.simulated);
+        QVERIFY(!result.scoreAvailable);
+        QCOMPARE(result.grade,QString("未评分"));
+        QVERIFY(!result.ruleVersion.isEmpty());
         QVERIFY(!a.analyze({}).valid);
+        samples.clear();
+        const float knees[]={170,140,90,140,170};
+        for (int i=0;i<5;++i) {
+            core::AngleSample sample;
+            sample.t=i*200;
+            sample.deg[0]=sample.deg[1]=knees[i];
+            sample.valid=core::angleBit(core::JointAngle::LeftKnee)|
+                         core::angleBit(core::JointAngle::RightKnee)|core::angleBit(core::JointAngle::Trunk);
+            samples.append(sample);
+        }
+        result=a.analyze(samples);
+        QCOMPARE(result.maximum,170.);
+        QCOMPARE(result.rom,80.);
+        QCOMPARE(result.peakSpeed,250.);
+        QVERIFY(result.speedAvailable);
+        QVERIFY(result.symmetryAvailable);
+        QCOMPARE(result.symmetryPercent,100.);
+        QCOMPARE(result.repetitions,quint64(1));
+        QVERIFY(!result.scoreAvailable);
+        result=a.analyze({samples.first()});
+        QVERIFY(result.valid);
+        QVERIFY(!result.speedAvailable);
+        QVERIFY(!result.symmetryAvailable);
+        samples[1].t=0;
+        QVERIFY(!a.analyze(samples).valid);
+    }
+    void externalAngleImportPreservesProvenanceAndFailureState() {
+        QTemporaryDir dir;
+        QFile file(dir.filePath("angles.jsonl"));
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        const float knees[]={170,140,90,140,170};
+        for (int i=0;i<5;++i)
+            file.write(QJsonDocument(QJsonObject{{"t",i*200},{"validMask",3},
+                {"deg",QJsonObject{{"leftKnee",knees[i]},{"rightKnee",knees[i]}}}})
+                    .toJson(QJsonDocument::Compact)+'\n');
+        file.close();
+        MainWindow w(dir.path());
+        w.show();
+        auto sessions=w.sessions();
+        const int initial=w.state()->sessions.size();
+        QVERIFY(sessions->importAngles(file.fileName()));
+        QCOMPARE(w.state()->sessions.size(),initial+1);
+        QVERIFY(!sessions->current()->synthetic);
+        QCOMPARE(sessions->analysis().repetitions,quint64(1));
+        QCOMPARE(sessions->analysis().rom,80.);
+        w.navigate(PageId::Analysis);
+        QCOMPARE(w.findChild<QLabel *>("analysisMetric0")->text(),QString("170°"));
+        QVERIFY(w.findChild<QLabel *>("analysisScoreNote")->text().contains("尚未启用"));
+        snapshot(w,"offline-external-analysis");
+        const auto imported=w.state()->sessionId;
+        QVERIFY(!sessions->importAngles(dir.filePath("missing.jsonl")));
+        QCOMPARE(w.state()->sessionId,imported);
+        QCOMPARE(w.state()->sessions.size(),initial+1);
+        const auto csv=dir.filePath("external.csv"),html=dir.filePath("external.html");
+        QVERIFY(sessions->exportSample(csv,true));
+        QVERIFY(sessions->exportSample(html,false));
+        QFile data(csv);
+        QVERIFY(data.open(QIODevice::ReadOnly));
+        const auto contents=data.readAll();
+        QVERIFY(contents.contains("external-unverified"));
+        QVERIFY(!contents.contains("synthetic"));
+        QFile report(html);
+        QVERIFY(report.open(QIODevice::ReadOnly));
+        const auto text=QString::fromUtf8(report.readAll());
+        QVERIFY(text.contains("来源未核验"));
+        QVERIFY(text.contains("未评分"));
+        MainWindow restarted(dir.path());
+        QCOMPARE(restarted.state()->sessions.size(),initial);
+        w.navigate(PageId::Playback);
+        snapshot(w,"offline-external-timeline");
     }
     void draftDoesNotApplyUntilSaveAndPersists() {
         QTemporaryDir dir;
@@ -958,7 +1201,10 @@ class UiTests : public QObject {
         QCOMPARE(bytes.count('\n'), 383);
         QFile h(html);
         QVERIFY(h.open(QFile::ReadOnly));
-        QVERIFY(QString::fromUtf8(h.readAll()).contains("M0 固定 Mock"));
+        auto summary=QString::fromUtf8(h.readAll());
+        QVERIFY(summary.contains("离线算法"));
+        QVERIFY(summary.contains("未评分"));
+        QVERIFY(!summary.contains("M0 固定 Mock"));
         c->setFailExport(true);
         QString absent = dir.filePath("absent.csv");
         QVERIFY(!c->exportSample(absent, true));

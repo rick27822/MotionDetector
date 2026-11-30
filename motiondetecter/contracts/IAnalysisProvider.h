@@ -1,10 +1,12 @@
 #pragma once
-#include "core/types.h"
+#include "../core/types.h"
 namespace ui {
 struct AnalysisViewData {
     bool valid = false, simulated = true;
+    bool speedAvailable = false, symmetryAvailable = false, scoreAvailable = false;
+    quint64 repetitions = 0;
     double maximum = 0, rom = 0, peakSpeed = 0, symmetryPercent = 0, scorePercent = 0;
-    QString grade, error;
+    QString grade, error, ruleVersion;
 };
 class IAnalysisProvider {
   public:

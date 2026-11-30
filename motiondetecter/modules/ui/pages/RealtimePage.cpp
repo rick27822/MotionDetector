@@ -159,12 +159,15 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     });
     connect(camera, &CameraStream::frameReady, this, [this, note](const QImage &img, const QString &sid, qint64 id, qint64 ms) {
         m_captureSession = sid;
-        m_frameId = id;
-        m_frameTime = ms;
-        video->showCameraImage(img);
+        if (!m_inferencePreview) {
+            m_frameId = id;
+            m_frameTime = ms;
+            video->showCameraImage(img);
+        }
         m_cameraFrame = true;
         refreshRecordButton();
-        note->setText(QString(m_sampleIndex == -4 ? "合成演示视频 · %1×%2" : "实时画面 · %1×%2")
+        note->setText(QString(m_inferencePreview ? "同帧姿态预览 · %1×%2" :
+                             m_sampleIndex == -4 ? "合成演示视频 · %1×%2" : "实时画面 · %1×%2")
                           .arg(img.width()).arg(img.height()));
     });
     connect(camera, &CameraStream::pairingReady, this, [this, note](const QImage &qr) {
@@ -272,6 +275,16 @@ void RealtimePage::refreshRecordButton() {
     m_record->setText(m_recordPending ? "处理中…" : m_recordingCamera ? "结束录像" : "录制 MP4");
     m_record->setEnabled(!m_recordPending && (m_cameraFrame || m_recordingCamera));
     m_record->setToolTip("将相机原图编码为 H.264，并保存逐帧时间索引");
+}
+void RealtimePage::setInferencePreview(bool enabled) {
+    m_inferencePreview = enabled;
+    if (!enabled) video->setPose({});
+}
+void RealtimePage::presentPoseFrame(const QImage &image, const QString &session, qint64 id, qint64 ms) {
+    if (!m_inferencePreview || session != m_captureSession || !cameraSelected()) return;
+    m_frameId = id;
+    m_frameTime = ms;
+    video->showCameraImage(image);
 }
 void RealtimePage::connectCamera(bool phone, int deviceIndex) {
     if (!m_source->isEnabled()) return;

@@ -1,0 +1,9 @@
+********* Start testing of UiTests *********
+Config: Using QtTest library 6.11.0, Qt 6.11.0 (arm64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 17.0.0 (clang-1700.6.4.2)), macos 15.5.0
+PASS   : UiTests::initTestCase()
+2026-11-30 10:28:04.071 ui_tests[22104:67007050] WARNING: AVCaptureDeviceTypeExternal is deprecated for Continuity Cameras. Please use AVCaptureDeviceTypeContinuityCamera and add NSCameraUseContinuityCameraDeviceType to your Info.plist.
+PASS   : UiTests::liveSyntheticPoseReachesHudRecordingAndReplay()
+PASS   : UiTests::externalAngleImportPreservesProvenanceAndFailureState()
+PASS   : UiTests::cleanupTestCase()
+Totals: 4 passed, 0 failed, 0 skipped, 0 blacklisted, 7446ms
+********* Finished testing of UiTests *********

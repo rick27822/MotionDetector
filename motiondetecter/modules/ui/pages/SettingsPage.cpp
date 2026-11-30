@@ -73,7 +73,10 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     auto inference = new CardWidget("模型与推理");
     inference->setFixedHeight(147);
     inference->body->setSpacing(4);
-    auto backend = label("UI 样例 · 无真实推理");
+    auto backend = label(s->poseStatus);
+    backend->setWordWrap(true);
+    backend->setObjectName("settingsPoseBackend");
+    connect(s,&AppState::poseChanged,backend,[s,backend] { backend->setText(s->poseStatus); });
     backend->setStyleSheet("font-size:11px;color:#00E5FF;");
     m_threads = new QSpinBox;
     m_threads->setFixedHeight(28);
@@ -84,7 +87,7 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     gpu->setEnabled(false);
     gpu->setToolTip("没有 GPU 后端能力，不能启用");
     inference->body->addWidget(row("推理设备", backend));
-    inference->body->addWidget(row("推理线程数（样例参数）", m_threads));
+    inference->body->addWidget(row("CPU 推理线程数", m_threads));
     inference->body->addWidget(row("GPU 硬件加速", gpu));
     right->addWidget(inference);
     auto storage = new CardWidget("数据与存储");
@@ -108,7 +111,7 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     right->addWidget(storage);
     auto about = new CardWidget("关于");
     about->setFixedHeight(130);
-    about->body->addWidget(row("版本", label("0.2.0 · 相机接入", true)));
+    about->body->addWidget(row("版本", label("0.3.0 · 姿态接入", true)));
     auto check = button("检查更新（尚未接入）");
     check->setEnabled(false);
     about->body->addWidget(check);

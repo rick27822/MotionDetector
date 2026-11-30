@@ -84,6 +84,7 @@ class SessionController : public QObject {
         m_failExport = fail;
     }
     bool exportSample(const QString &path, bool csv);
+    bool importAngles(const QString &path);
     const DemoSession *current() const;
     AnalysisViewData analysis() const;
     qint64 position() const {

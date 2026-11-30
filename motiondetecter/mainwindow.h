@@ -3,6 +3,7 @@
 #include "modules/ui/controllers/Controllers.h"
 #include "modules/ui/controllers/RealtimeController.h"
 #include "modules/ui/adapters/PoseReplay.h"
+#include "modules/ui/controllers/PosePipeline.h"
 #include <QLabel>
 #include <QMainWindow>
 #include <QStackedWidget>
@@ -21,6 +22,7 @@ class MainWindow : public QMainWindow {
     bool startPoseReplay(const QString &path, QString &error);
     ui::RealtimeController *realtime() const { return m_realtime; }
     ui::PoseReplay *replay() const { return m_replay; }
+    ui::PosePipeline *posePipeline() const { return m_posePipeline; }
     void navigate(ui::PageId page);
     void setScenario(const QString &scenario);
     ui::PageId currentPage() const;
@@ -54,6 +56,10 @@ class MainWindow : public QMainWindow {
     ui::AppState *m_state;
     ui::RealtimeController *m_realtime;
     ui::PoseReplay *m_replay;
+    ui::PosePipeline *m_posePipeline;
+    QString m_poseToken, m_modelPath;
+    bool m_poseRequested = false, m_poseSynthetic = false;
+    void startCameraPose(const QString &modelPath, bool synthetic);
     ui::SettingsController *m_settings;
     ui::DeviceController *m_devices;
     ui::DetectionController *m_detection;

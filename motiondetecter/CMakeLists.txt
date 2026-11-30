@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(motiondetecter VERSION 0.2.0 LANGUAGES CXX)
+project(motiondetecter VERSION 0.3.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network)
@@ -13,8 +13,19 @@ if(APPLE)
 endif()
 set(POSELAB_CAMERA_NATIVE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../modules/camera/native" CACHE PATH "4.2 camera native sources")
 add_subdirectory("${POSELAB_CAMERA_NATIVE_DIR}" camera_native)
+# Keep the analysis module's motion:: types and the UI's core:: types in isolated
+# include contexts. Never link the old M0 adapter with these newer motion:: types.
+add_library(motion_offline STATIC modules/ui/adapters/OfflineAnalysisAdapter.cpp)
+target_include_directories(motion_offline PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_link_libraries(motion_offline PUBLIC Qt6::Core Qt6::Gui)
 add_library(motion_ui STATIC
     core/types.cpp core/types.h
+    core/Mat.h core/SyntheticBody.cpp core/SyntheticBody.h
+    modules/pose/IPoseBackend.h
+    modules/pose/PoseWorker.cpp modules/pose/PoseWorker.h
+    modules/pose/SyntheticBackend.cpp modules/pose/SyntheticBackend.h
+    modules/pose/OnnxBackend.cpp modules/pose/OnnxBackend.h
+    modules/pose/JointAngleCalculator.cpp modules/pose/JointAngleCalculator.h
     modules/pose/SkeletonPainter.cpp modules/pose/SkeletonPainter.h
     app/AppState.h
     modules/ui/theme/Theme.cpp modules/ui/theme/Theme.h
@@ -24,8 +35,8 @@ add_library(motion_ui STATIC
     modules/ui/adapters/PoseSampleReader.cpp modules/ui/adapters/PoseSampleReader.h
     modules/ui/adapters/CameraStream.cpp modules/ui/adapters/CameraStream.h
     modules/ui/adapters/RecordingPlayer.cpp modules/ui/adapters/RecordingPlayer.h
-    modules/ui/adapters/AnalysisM0Adapter.cpp modules/ui/adapters/AnalysisM0Adapter.h
     modules/ui/controllers/RealtimeController.cpp modules/ui/controllers/RealtimeController.h
+    modules/ui/controllers/PosePipeline.cpp modules/ui/controllers/PosePipeline.h
     modules/ui/adapters/PoseReplay.cpp modules/ui/adapters/PoseReplay.h
     modules/ui/controllers/Controllers.cpp modules/ui/controllers/Controllers.h
     modules/ui/shell/Sidebar.cpp modules/ui/shell/Sidebar.h
@@ -38,7 +49,7 @@ add_library(motion_ui STATIC
     mainwindow.cpp mainwindow.h
     modules/ui/resources/ui.qrc)
 target_include_directories(motion_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(motion_ui PUBLIC PoseLabCamera Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
+target_link_libraries(motion_ui PUBLIC motion_offline PoseLabCamera Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
 qt_add_executable(motiondetecter MACOSX_BUNDLE WIN32 main.cpp)
 target_link_libraries(motiondetecter PRIVATE motion_ui)
 set_target_properties(motiondetecter PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME PoseLab

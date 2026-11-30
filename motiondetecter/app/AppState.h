@@ -21,6 +21,7 @@ struct DemoSession {
     QString id, name, date, status = "样例会话";
     qint64 durationMs = 12573;
     QVector<core::AngleSample> samples;
+    bool synthetic = true;
 };
 class AppState : public QObject {
     Q_OBJECT
@@ -32,6 +33,7 @@ class AppState : public QObject {
     bool realtimeInput = false;
     bool cameraInput = false, cameraStreaming = false;
     QString cameraName, cameraDetail;
+    QString poseStatus = "姿态服务未启动";
     bool showSkeleton = true, showAngles = true;
     QString sessionId = "sample-042";
     QVector<DemoSession> sessions;
@@ -40,6 +42,7 @@ class AppState : public QObject {
     void deviceChanged();
     void detectionChanged();
     void cameraChanged();
+    void poseChanged();
     void sessionsChanged();
     void sessionChanged();
 };

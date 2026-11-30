@@ -16,10 +16,10 @@ int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName("MotionDetector");
     QCoreApplication::setApplicationName("PoseLab-UI");
-    QCoreApplication::setApplicationVersion("0.2.0");
+    QCoreApplication::setApplicationVersion("0.3.0");
     ui::applyTheme(app);
     QCommandLineParser parser;
-    parser.setApplicationDescription("PoseLab · 相机采集、MP4 录制回放与姿态提示；真实推理待接入");
+    parser.setApplicationDescription("PoseLab · 相机、MP4 录制回放与 YOLOv8-pose 姿态；模型和运行库需配置");
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addOption({"data-dir", "独立样例配置与会话目录", "directory"});

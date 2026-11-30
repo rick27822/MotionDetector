@@ -20,6 +20,8 @@ class RealtimePage : public QWidget {
     void disconnectCamera();
     bool cameraSelected() const { return m_sampleIndex < -1; }
     void selectPoseOnly();
+    void setInferencePreview(bool enabled);
+    void presentPoseFrame(const QImage &, const QString &captureSession, qint64 frame, qint64 ms);
   signals:
     void sourceChangeRequested(bool cameraInput);
     void cameraModeChanged(bool live);
@@ -39,6 +41,7 @@ class RealtimePage : public QWidget {
     int m_sampleIndex = -1;
     int m_pcIndex = 0;
     bool m_started = false;
+    bool m_inferencePreview = false;
     bool m_cameraFrame = false, m_recordingCamera = false, m_recordPending = false;
     QLabel *m_recordResult;
     QString m_phoneHost, m_captureSession;

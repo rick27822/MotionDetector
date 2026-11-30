@@ -3,6 +3,7 @@
 #include "modules/ui/controllers/Controllers.h"
 #include "modules/ui/widgets/ChartView.h"
 #include "modules/ui/widgets/Controls.h"
+#include <QComboBox>
 namespace ui {
 class AnalysisPage : public QWidget {
     Q_OBJECT
@@ -12,8 +13,10 @@ class AnalysisPage : public QWidget {
   private:
     AppState *m_state;
     SessionController *m_controller;
-    QVector<QLabel *> m_metrics;
-    QLabel *m_heading, *m_status;
+    QVector<QLabel *> m_metrics, m_metricNotes;
+    QLabel *m_heading, *m_status, *m_scoreNote;
+    QVBoxLayout *m_history;
+    QComboBox *m_sessionChoice;
     ScoreRing *m_ring;
     ChartView *m_chart;
     QPushButton *m_csv, *m_report;
