@@ -1,0 +1,1 @@
+Independent Python verification passed: SQLite restart snapshot contains 5 complete poses with 33 keypoints each; CSV has 5 rows; capture origin 4200ms and video origin 0ms stay distinct; ROM=80, speed=250, reps=1, score=null; HTML SVG is valid XML. Synthetic data only.
