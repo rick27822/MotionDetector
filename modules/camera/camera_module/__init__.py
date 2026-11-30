@@ -1,4 +1,4 @@
-"""PoseLab camera acquisition and preprocessing, independent of the GUI."""
+"""motionDetecter camera acquisition and preprocessing, independent of the GUI."""
 from .core import CameraEngine, CaptureConfig, FramePacket, PreprocessConfig, preprocess
 from .interface import API_VERSION, CameraInterface, CameraStats, FrameReadResult, PhoneConnectionInterface
 from .storage import save_frame

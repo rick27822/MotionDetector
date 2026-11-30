@@ -138,7 +138,7 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
                                                       m_state->config.storagePath);
         if (path.isEmpty())
             return;
-        QTemporaryFile probe(QDir(path).filePath(".poselab-write-XXXXXX"));
+        QTemporaryFile probe(QDir(path).filePath(".motionDetecter-write-XXXXXX"));
         if (!probe.open()) {
             m_status->setText("目录不可写，请选择其他路径。");
             return;

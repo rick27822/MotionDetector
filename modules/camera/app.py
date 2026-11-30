@@ -43,7 +43,7 @@ def create_root():
 class App:
     def __init__(self, root, demo=False):
         self.root = root
-        self.root.title("PoseLab · 摄像头与图像处理")
+        self.root.title("motionDetecter · 摄像头与图像处理")
         # Tk fonts scale with DPI; pixel-based geometry must scale as well.
         self.ui_scale = max(1.0, self.root.winfo_fpixels("1i") / 96)
         screen_w, screen_h = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
@@ -114,7 +114,7 @@ class App:
         sidebar = tk.Frame(self.root, bg=PANEL, width=int(220 * self.ui_scale))
         sidebar.pack(side="left", fill="y")
         sidebar.pack_propagate(False)
-        self.text(sidebar, "PoseLab", 23, ACCENT, True).pack(anchor="w", padx=22, pady=(28, 3))
+        self.text(sidebar, "motionDetecter", 23, ACCENT, True).pack(anchor="w", padx=22, pady=(28, 3))
         self.text(sidebar, "摄像头与图像处理", 10, MUTED).pack(anchor="w", padx=24)
         self.text(sidebar, "MODULE 04.2", 9, MUTED).pack(anchor="w", padx=24, pady=(8, 28))
         self.nav = {}
@@ -452,7 +452,7 @@ class App:
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="PoseLab 摄像头与图像处理")
+    parser = argparse.ArgumentParser(description="motionDetecter 摄像头与图像处理")
     parser.add_argument("--demo", action="store_true", help="启动合成演示，不访问摄像头")
     args = parser.parse_args()
     if os.name == "nt":

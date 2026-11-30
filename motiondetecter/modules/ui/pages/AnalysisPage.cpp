@@ -167,7 +167,7 @@ void AnalysisPage::exportFile(bool csv) {
     QDir().mkpath(dir);
     auto path = QFileDialog::getSaveFileName(
         this, csv ? "导出角度 CSV" : "导出离线指标 HTML 摘要",
-        QDir(dir).filePath("PoseLab-" + s->id + (csv ? ".csv" : ".html")),
+        QDir(dir).filePath("motionDetecter-" + s->id + (csv ? ".csv" : ".html")),
         csv ? "CSV 文件 (*.csv)" : "HTML 报告 (*.html)");
     if (!path.isEmpty())
         m_controller->exportSample(path, csv);

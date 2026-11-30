@@ -15,7 +15,7 @@
 #include <QSignalBlocker>
 using namespace ui;
 MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(parent) {
-    setWindowTitle("PoseLab · 动作捕捉检测系统 · UI 样例");
+    setWindowTitle("motionDetecter · 动作捕捉检测系统 · UI 样例");
     resize(1440, 900);
     setMinimumSize(1100, 740);
     QString path = directory.isEmpty()
@@ -152,7 +152,7 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
         m_backendStatus->setText(live ? "摄像头 · 等待姿态服务" : "参考图 · 未接入推理");
         mode->setEnabled(!live);
         mode->setText(live ? "相机输入" : "UI 样例 ▾");
-        setWindowTitle(live ? "PoseLab · 相机采集与录像" : "PoseLab · 动作捕捉检测系统 · UI 样例");
+        setWindowTitle(live ? "motionDetecter · 相机采集与录像" : "motionDetecter · 动作捕捉检测系统 · UI 样例");
     });
     connect(realtime, &RealtimePage::captureSourceChanged, this, [this](const QString &name) {
         m_state->cameraName = name.isEmpty() ? "未连接相机" : name;
@@ -266,7 +266,7 @@ QString MainWindow::activateRealtimeInput(const QString &sourceName) {
     auto mode = findChild<QPushButton *>("scenarioMenu");
     mode->setEnabled(false);
     mode->setText("姿态输入");
-    setWindowTitle("PoseLab · P1 实时提示联调");
+    setWindowTitle("motionDetecter · P1 实时提示联调");
     m_realtime->beginInput(sourceName);
     return m_realtime->sessionId();
 }

@@ -466,9 +466,9 @@ bool SessionController::exportSample(const QString &path, bool csv) {
             return available ? QString::number(value,'f',2)+unit : QString("不可用");
         };
         QString html=QString("<!doctype html><html lang='zh-CN'><meta charset='utf-8'>"
-            "<title>PoseLab 离线指标摘要</title><style>body{font:16px sans-serif;max-width:800px;"
+            "<title>motionDetecter 离线指标摘要</title><style>body{font:16px sans-serif;max-width:800px;"
             "margin:50px auto;line-height:1.8}td{padding:6px 24px}.note{background:#fff0d9;padding:16px}"
-            "</style><h1>PoseLab · 离线指标摘要</h1><p class='note'>数据：%1。指标由陈艺夫离线算法计算；"
+            "</style><h1>motionDetecter · 离线指标摘要</h1><p class='note'>数据：%1。指标由陈艺夫离线算法计算；"
             "评分规则尚未启用。本摘要由UI导出，正式报告服务仍待接入。</p><h2>%2</h2><p>会话：%3 · 采样点：%4</p>")
             .arg(s->synthetic ? "合成样例，不用于真人评估" : "外部文件，来源未核验",
                  s->name.toHtmlEscaped(),s->id.toHtmlEscaped()).arg(s->samples.size());

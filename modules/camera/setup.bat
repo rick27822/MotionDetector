@@ -13,7 +13,7 @@ if not exist ".venv\Scripts\python.exe" (
 )
 ".venv\Scripts\python.exe" -m pip install --timeout 30 -r requirements-tested.txt
 if errorlevel 1 goto failed
-echo Setup complete. Double-click start.bat to open PoseLab.
+echo Setup complete. Double-click start.bat to open motionDetecter.
 pause
 exit /b 0
 :failed

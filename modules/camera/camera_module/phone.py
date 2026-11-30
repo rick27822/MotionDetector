@@ -43,7 +43,7 @@ def create_certificates(directory, host):
         ca = x509.load_pem_x509_certificate(ca_file.read_bytes())
     else:
         ca_key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "PoseLab Local Development CA")])
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "motionDetecter Local Development CA")])
         ca = (x509.CertificateBuilder().subject_name(name).issuer_name(name)
               .public_key(ca_key.public_key()).serial_number(x509.random_serial_number())
               .not_valid_before(now-dt.timedelta(minutes=5)).not_valid_after(now+dt.timedelta(days=365))
@@ -56,7 +56,7 @@ def create_certificates(directory, host):
     key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     host_ip = ipaddress.ip_address(host)
     leaf = (x509.CertificateBuilder()
-            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "PoseLab Camera")]))
+            .subject_name(x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "motionDetecter Camera")]))
             .issuer_name(ca.subject).public_key(key.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now-dt.timedelta(minutes=5)).not_valid_after(now+dt.timedelta(days=30))
             .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)

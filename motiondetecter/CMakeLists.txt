@@ -52,7 +52,7 @@ target_include_directories(motion_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(motion_ui PUBLIC motion_offline PoseLabCamera Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
 qt_add_executable(motiondetecter MACOSX_BUNDLE WIN32 main.cpp)
 target_link_libraries(motiondetecter PRIVATE motion_ui)
-set_target_properties(motiondetecter PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME PoseLab
+set_target_properties(motiondetecter PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME motionDetecter
     MACOSX_BUNDLE_GUI_IDENTIFIER cn.motiondetecter.poselab.ui
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${PROJECT_VERSION})

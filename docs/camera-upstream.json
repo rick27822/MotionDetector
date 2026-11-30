@@ -47,8 +47,14 @@
     "modules/camera/tests/test_recording.py": "a3322871cbd82754c9465b3fa55d6d640c212cc0bd82d1362cc13374afaf9dfc"
   },
   "modifiedUpstreamFiles": [
+    "modules/camera/app.py",
+    "modules/camera/camera_module/__init__.py",
+    "modules/camera/camera_module/phone.py",
+    "modules/camera/camera_module/web/phone.html",
+    "modules/camera/examples/qt_preview/main.cpp",
     "modules/camera/native/CMakeLists.txt",
-    "modules/camera/native/CameraManager.cpp"
+    "modules/camera/native/CameraManager.cpp",
+    "modules/camera/setup.bat"
   ],
   "integrationAdditions": [
     "modules/camera/native/CameraRuntime.h",

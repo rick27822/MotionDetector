@@ -12,7 +12,7 @@ from pathlib import Path
 root = Path(__file__).resolve().parents[2]
 parser = argparse.ArgumentParser()
 parser.add_argument('--build', type=Path, default=root / 'motiondetecter/build-ui-qt611')
-parser.add_argument('--out', type=Path, default=root / 'output/PoseLab-UI.app')
+parser.add_argument('--out', type=Path, default=root / 'output/motionDetecter.app')
 parser.add_argument('--plugins', type=Path, default=Path('/opt/homebrew/share/qt/plugins'))
 parser.add_argument('--replace', action='store_true')
 args = parser.parse_args()

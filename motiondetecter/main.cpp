@@ -15,11 +15,13 @@
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName("MotionDetector");
+    // Keep the existing settings location when changing the displayed product name.
     QCoreApplication::setApplicationName("PoseLab-UI");
+    QGuiApplication::setApplicationDisplayName("motionDetecter");
     QCoreApplication::setApplicationVersion("0.3.0");
     ui::applyTheme(app);
     QCommandLineParser parser;
-    parser.setApplicationDescription("PoseLab · 相机、MP4 录制回放与 YOLOv8-pose 姿态；模型和运行库需配置");
+    parser.setApplicationDescription("motionDetecter · 相机、MP4 录制回放与 YOLOv8-pose 姿态；模型和运行库需配置");
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addOption({"data-dir", "独立样例配置与会话目录", "directory"});

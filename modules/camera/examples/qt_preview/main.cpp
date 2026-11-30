@@ -67,7 +67,7 @@ int main(int argc, char **argv)
             } else if (type == "pairing" && phone) {
                 if (!qr.loadFromData(buffer.mid(4 + size, bytes), "PNG")) return fail("Invalid pairing QR");
                 view.setPixmap(qr);
-                view.setWindowTitle(QStringLiteral("PoseLab - Scan with your phone"));
+                view.setWindowTitle(QStringLiteral("motionDetecter - Scan with your phone"));
                 std::fprintf(stderr, "Pairing window ready\n");
                 std::fflush(stderr);
             } else if (type == "frame" && !stopping) {

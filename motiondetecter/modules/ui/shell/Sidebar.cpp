@@ -20,7 +20,7 @@ Sidebar::Sidebar(AppState *state, QWidget *parent) : QWidget(parent), m_state(st
     brand->addWidget(logo);
     auto words = new QVBoxLayout;
     words->setSpacing(1);
-    auto name = title("PoseLab");
+    auto name = title("motionDetecter");
     name->setStyleSheet("font-size:16px;font-weight:600;color:white;");
     words->addWidget(name);
     auto subtitle = label("动作捕捉检测系统", true);

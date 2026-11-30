@@ -191,11 +191,11 @@ void CameraManager::start(const QJsonValue &source, const QString &phoneHost) {
     const QString script = folder.absoluteFilePath("camera_runner.py");
     const QString python = runtimePython(folder);
     if (!QFileInfo::exists(script)) {
-        failCapture("找不到 camera_runner.py，请设置 POSELAB_CAMERA_DIR");
+        failCapture("找不到采集程序，请在运行设置中指定相机模块目录。");
         return;
     }
     if (!QFileInfo::exists(python)) {
-        failCapture("尚未配置相机运行环境，请按运行说明安装依赖或设置 POSELAB_PYTHON。");
+        failCapture("尚未配置相机运行环境，请按运行说明安装依赖并检查 Python 路径。");
         return;
     }
     process.start(python, {script});
