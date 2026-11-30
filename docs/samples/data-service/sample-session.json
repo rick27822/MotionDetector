@@ -1,0 +1,1176 @@
+{
+  "analysisRule": {},
+  "frameIndexPath": "",
+  "frames": [
+    {
+      "anglesDeg": {
+        "leftKnee": 170,
+        "neck": null,
+        "rightKnee": 170,
+        "trunk": 0
+      },
+      "pts": 0,
+      "sourceFrameId": 10,
+      "timestampMs": 4200
+    },
+    {
+      "anglesDeg": {
+        "leftKnee": 140,
+        "neck": null,
+        "rightKnee": 140,
+        "trunk": 0
+      },
+      "pts": 18000,
+      "sourceFrameId": 11,
+      "timestampMs": 4400
+    },
+    {
+      "anglesDeg": {
+        "leftKnee": 90,
+        "neck": null,
+        "rightKnee": 90,
+        "trunk": 0
+      },
+      "pts": 36000,
+      "sourceFrameId": 12,
+      "timestampMs": 4600
+    },
+    {
+      "anglesDeg": {
+        "leftKnee": 140,
+        "neck": null,
+        "rightKnee": 140,
+        "trunk": 0
+      },
+      "pts": 54000,
+      "sourceFrameId": 13,
+      "timestampMs": 4800
+    },
+    {
+      "anglesDeg": {
+        "leftKnee": 170,
+        "neck": null,
+        "rightKnee": 170,
+        "trunk": 0
+      },
+      "pts": 72000,
+      "sourceFrameId": 14,
+      "timestampMs": 5000
+    }
+  ],
+  "id": "synthetic-session",
+  "metrics": {
+    "cycles": [
+      {
+        "endMs": 5000,
+        "maxKneeDeg": 170,
+        "minKneeDeg": 90,
+        "romDeg": 80,
+        "startMs": 4200
+      }
+    ],
+    "engineeringRuleEnabled": false,
+    "grade": "未评分",
+    "maximum": 170,
+    "minimum": 90,
+    "peakSpeed": 250,
+    "qualityScore": null,
+    "repCount": 1,
+    "rom": 80,
+    "ruleVersion": "M1-metrics-v0.2-unscored",
+    "symmetry": 1,
+    "valid": true
+  },
+  "name": "合成深蹲测试",
+  "poses": [
+    {
+      "anglesDeg": {
+        "leftKnee": 170,
+        "neck": null,
+        "rightKnee": 170,
+        "trunk": 0
+      },
+      "detected": true,
+      "inferenceMs": 0,
+      "keypointPreset": 33,
+      "keypoints": [
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        }
+      ],
+      "keypointsAvailable": true,
+      "modelName": "synthetic-fixture",
+      "sourceFrameId": 10,
+      "sourceSessionId": "capture-test",
+      "timestampMs": 4200
+    },
+    {
+      "anglesDeg": {
+        "leftKnee": 140,
+        "neck": null,
+        "rightKnee": 140,
+        "trunk": 0
+      },
+      "detected": true,
+      "inferenceMs": 0,
+      "keypointPreset": 33,
+      "keypoints": [
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        }
+      ],
+      "keypointsAvailable": true,
+      "modelName": "synthetic-fixture",
+      "sourceFrameId": 11,
+      "sourceSessionId": "capture-test",
+      "timestampMs": 4400
+    },
+    {
+      "anglesDeg": {
+        "leftKnee": 90,
+        "neck": null,
+        "rightKnee": 90,
+        "trunk": 0
+      },
+      "detected": true,
+      "inferenceMs": 0,
+      "keypointPreset": 33,
+      "keypoints": [
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        }
+      ],
+      "keypointsAvailable": true,
+      "modelName": "synthetic-fixture",
+      "sourceFrameId": 12,
+      "sourceSessionId": "capture-test",
+      "timestampMs": 4600
+    },
+    {
+      "anglesDeg": {
+        "leftKnee": 140,
+        "neck": null,
+        "rightKnee": 140,
+        "trunk": 0
+      },
+      "detected": true,
+      "inferenceMs": 0,
+      "keypointPreset": 33,
+      "keypoints": [
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        }
+      ],
+      "keypointsAvailable": true,
+      "modelName": "synthetic-fixture",
+      "sourceFrameId": 13,
+      "sourceSessionId": "capture-test",
+      "timestampMs": 4800
+    },
+    {
+      "anglesDeg": {
+        "leftKnee": 170,
+        "neck": null,
+        "rightKnee": 170,
+        "trunk": 0
+      },
+      "detected": true,
+      "inferenceMs": 0,
+      "keypointPreset": 33,
+      "keypoints": [
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        },
+        {
+          "confidence": 0.9,
+          "valid": true,
+          "x": 0.5,
+          "y": 0.5
+        }
+      ],
+      "keypointsAvailable": true,
+      "modelName": "synthetic-fixture",
+      "sourceFrameId": 14,
+      "sourceSessionId": "capture-test",
+      "timestampMs": 5000
+    }
+  ],
+  "schemaVersion": 1,
+  "sourceKind": "synthetic",
+  "sourceSessionId": "capture-test",
+  "startedAtUtc": "2026-11-30T00:00:00.000Z",
+  "timeBase": [
+    1,
+    90000
+  ],
+  "videoPath": ""
+}

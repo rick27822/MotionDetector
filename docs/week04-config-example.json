@@ -1,0 +1,30 @@
+{
+    "capture": {
+        "fps": 60,
+        "height": 720,
+        "mirror": false,
+        "width": 1280
+    },
+    "pose": {
+        "confidenceThreshold": 0.55,
+        "enableNose": true,
+        "inputHeight": 256,
+        "inputWidth": 256,
+        "interpolateMissing": true,
+        "keypointMask": "0x1FFFFFFFF",
+        "keypointPreset": 17,
+        "model": "MoveNet",
+        "nmsThreshold": 0.4,
+        "smoothingAlpha": 0.35,
+        "threads": 4,
+        "useGpu": true
+    },
+    "schemaVersion": 1,
+    "settings": {
+        "autoConnect": true,
+        "language": "简体中文",
+        "savePath": "data/demo-sessions",
+        "showFpsOverlay": true,
+        "startupPage": 0
+    }
+}
