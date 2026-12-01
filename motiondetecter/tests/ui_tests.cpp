@@ -1236,7 +1236,7 @@ class UiTests : public QObject {
         MainWindow w(dir.path());
         auto source = w.findChild<QComboBox *>("poseSampleSource");
         QVERIFY(source);
-        QCOMPARE(source->count(), 7);
+        QCOMPARE(source->count(), 8);
         source->setCurrentIndex(1);
         bool zeroFound = false;
         for (auto l : w.pages()->widget(0)->findChildren<QLabel *>())

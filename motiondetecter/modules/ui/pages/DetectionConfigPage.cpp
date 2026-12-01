@@ -4,6 +4,7 @@
 #include <QSignalBlocker>
 #include <QFileDialog>
 #include <QLineEdit>
+#include "modules/pose/PoseResources.h"
 namespace ui {
 DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, PosePipeline *pipeline, QWidget *p)
     : QWidget(p), m_state(s) {
@@ -55,13 +56,27 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
     root->addWidget(modelRow);
     auto live = new CardWidget("相机姿态服务", content, 14);
     auto pathRow = new QHBoxLayout;
-    auto path = new QLineEdit(qEnvironmentVariable("MOCAP_POSE_MODEL"));
+    auto path = m_modelPath = new QLineEdit;
     path->setObjectName("poseModelPath");
-    path->setPlaceholderText("选择 YOLOv8-pose ONNX 文件（CPU）");
+    const auto modelDefault = pose::modelResourcePath(s->config.poseModelPath);
+    path->setPlaceholderText(modelDefault.isEmpty() ? "选择 YOLOv8-pose ONNX 文件（CPU）" : "自动使用已配置的 YOLOv8n-pose 模型");
+    path->setToolTip(modelDefault);
     auto choose = button("选择模型", "choosePoseModel");
     pathRow->addWidget(path,1);
     pathRow->addWidget(choose);
     live->body->addLayout(pathRow);
+    auto runtimeRow = new QHBoxLayout;
+    m_runtimePath = new QLineEdit;
+    m_runtimePath->setObjectName("poseRuntimePath");
+    m_runtimePath->setPlaceholderText("自动使用随应用提供的 ONNX Runtime，可选择其他运行库");
+    m_runtimePath->setToolTip(pose::runtimeResourcePath(s->config.poseRuntimePath, modelDefault));
+    auto chooseRuntime = button("选择运行库", "choosePoseRuntime");
+    runtimeRow->addWidget(m_runtimePath, 1); runtimeRow->addWidget(chooseRuntime);
+    live->body->addLayout(runtimeRow);
+    connect(chooseRuntime, &QPushButton::clicked, this, [this] {
+        const auto file = QFileDialog::getOpenFileName(this, "选择 ONNX Runtime 动态库", {}, "运行库 (*.dylib *.dll *.so)");
+        if (!file.isEmpty()) m_runtimePath->setText(file);
+    });
     auto actionsRow = new QHBoxLayout;
     auto startOnnx = button("启动 ONNX 姿态", "startOnnxPose", "primary");
     auto demo = button("合成姿态联调", "startSyntheticPose");
@@ -76,12 +91,17 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
     status->setObjectName("posePipelineStatus");
     status->setWordWrap(true);
     live->body->addWidget(status);
-    live->body->addWidget(label("先在 P1 或 P2 启动相机；ONNX 需匹配模型和 ONNX Runtime，加载失败不会切换为合成姿态。",true));
+    live->body->addWidget(label("先在 P1/P2 启动摄像头或本地视频，再启动 ONNX。留空时自动使用随应用提供的模型和运行库；加载失败会明确提示。",true));
     connect(choose,&QPushButton::clicked,this,[this,path] {
         const auto file = QFileDialog::getOpenFileName(this,"选择 YOLOv8-pose ONNX",{},"ONNX 模型 (*.onnx)");
         if (!file.isEmpty()) path->setText(file);
     });
-    connect(startOnnx,&QPushButton::clicked,this,[this,path] { emit poseStartRequested(path->text().trimmed(),false); });
+    connect(startOnnx,&QPushButton::clicked,this,[this,c] {
+        const auto current = m_state->config;
+        if ((current.poseModelPath != m_modelPath->text().trimmed() || current.poseRuntimePath != m_runtimePath->text().trimmed()) &&
+            !c->apply(draft())) return;
+        emit poseStartRequested(pose::modelResourcePath(m_state->config.poseModelPath),false);
+    });
     connect(demo,&QPushButton::clicked,this,[this] { emit poseStartRequested({},true); });
     connect(stop,&QPushButton::clicked,this,&DetectionConfigPage::poseStopRequested);
     connect(pipeline,&PosePipeline::stateChanged,this,[pipeline,status] { status->setText(pipeline->status()); });
@@ -173,6 +193,8 @@ UiConfig DetectionConfigPage::draft() const {
     c.smoothing = m_smoothing->slider->value() / 100.f;
     c.interpolate = m_interpolate->isChecked();
     c.nose = m_nose->isChecked();
+    c.poseModelPath = m_modelPath->text().trimmed();
+    c.poseRuntimePath = m_runtimePath->text().trimmed();
     c.enabledPoints.clear();
     for (auto it = m_points.begin(); it != m_points.end(); ++it)
         if (it.value()->isChecked())
@@ -180,6 +202,8 @@ UiConfig DetectionConfigPage::draft() const {
     return c;
 }
 void DetectionConfigPage::load(const UiConfig &c) {
+    m_modelPath->setText(c.poseModelPath);
+    m_runtimePath->setText(c.poseRuntimePath);
     m_conf->setValue(qRound(c.confidence * 100));
     m_smoothing->setValue(qRound(c.smoothing * 100));
     m_interpolate->setChecked(c.interpolate);

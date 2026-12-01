@@ -1,5 +1,6 @@
 #include "PosePipeline.h"
 #include "modules/pose/PoseWorker.h"
+#include "modules/pose/PoseResources.h"
 #include <limits>
 
 namespace ui {
@@ -53,9 +54,10 @@ void PosePipeline::start(const UiConfig &uiConfig, const QString &modelPath, boo
         if (i <= 10 ? (i != core::kpNose || config.enableNose)
                     : uiConfig.enabledPoints.contains(core::keypointName(i)))
             config.keypointMask |= 1ull << i;
-    QMetaObject::invokeMethod(m_worker, [this, worker=m_worker, config, modelPath, synthetic, epoch] {
+    const auto runtimePath = pose::runtimeResourcePath(uiConfig.poseRuntimePath, modelPath);
+    QMetaObject::invokeMethod(m_worker, [this, worker=m_worker, config, modelPath, runtimePath, synthetic, epoch] {
         QString error;
-        const bool loaded = worker->configureBackend(config, modelPath, synthetic, error);
+        const bool loaded = worker->configureBackend(config, modelPath, synthetic, error, runtimePath);
         QMetaObject::invokeMethod(this, [this, loaded, error, synthetic, epoch] {
             if (epoch != m_epoch) return;
             m_ready = loaded;

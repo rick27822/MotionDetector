@@ -1,0 +1,42 @@
+{
+  "model": "YOLOv8n-pose",
+  "license": "AGPL-3.0 (Ultralytics)",
+  "weightsUrl": "https://github.com/ultralytics/assets/releases/download/v8.3.0/yolov8n-pose.pt",
+  "weightsSha256": "c6fa93dd1ee4a2c18c900a45c1d864a1c6f7aba75d84f91648a30b7fb641d212",
+  "modelSha256": "8e9e151dea6843550f40643d9703e339e1122812cb8ef00f8d7e0cf65e271695",
+  "runtimeVersion": "1.20.1",
+  "runtimeWheelUrl": "https://files.pythonhosted.org/packages/e5/39/9335e0874f68f7d27103cbffc0e235e32e26759202df6085716375c078bb/onnxruntime-1.20.1-cp312-cp312-macosx_13_0_universal2.whl",
+  "runtimeWheelSha256": "22b0655e2bf4f2161d52706e31f517a0e54939dc393e92577df51808a7edc8c9",
+  "runtimeSha256": "f713f7fdd4201fee5c2867eb308ba67a36904fcf409a93bcbadf837df8386aa1",
+  "export": {
+    "imgsz": 640,
+    "batch": 1,
+    "dynamic": false,
+    "simplify": false,
+    "opset": 17,
+    "half": false,
+    "nms": false
+  },
+  "input": [
+    1,
+    3,
+    640,
+    640
+  ],
+  "output": [
+    1,
+    56,
+    8400
+  ],
+  "platform": "macOS arm64 CPU",
+  "tools": {
+    "torch": "2.5.1",
+    "torchvision": "0.20.1",
+    "ultralytics": "8.3.40",
+    "onnx": "1.17.0",
+    "onnxruntime": "1.20.1",
+    "numpy": "1.26.4"
+  },
+  "publicValidationImageUrl": "https://raw.githubusercontent.com/ultralytics/assets/main/im/bus.jpg",
+  "publicValidationImageSha256": "c02019c4979c191eb739ddd944445ef408dad5679acab6fd520ef9d434bfbc63"
+}

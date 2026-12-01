@@ -30,19 +30,20 @@ void PoseWorker::unloadBackend()
 }
 
 bool PoseWorker::configureBackend(const core::PoseConfig &config, const QString &modelPath,
-                                  bool synthetic, QString &error)
+                                  bool synthetic, QString &error, const QString &runtimePath)
 {
     resetTracking();
     m_config = config;
     m_backend.reset();
     if (synthetic) m_backend = std::make_unique<SyntheticBackend>();
-    else m_backend = std::make_unique<OnnxBackend>(modelPath);
+    else m_backend = std::make_unique<OnnxBackend>(modelPath, runtimePath);
     if (!m_backend->load(config, &error)) {
         m_backend.reset();
         return false;
     }
     return true;
 }
+QString PoseWorker::backendName() const { return m_backend ? m_backend->name() : QString(); }
 
 void PoseWorker::initialize()
 {

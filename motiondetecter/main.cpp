@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "modules/ui/pages/PlaybackPage.h"
+#include "modules/ui/pages/RealtimePage.h"
 #include "modules/ui/theme/Theme.h"
 #include <QApplication>
 #include <QCommandLineParser>
@@ -19,7 +20,7 @@ int main(int argc, char *argv[]) {
     // Keep the existing settings location when changing the displayed product name.
     QCoreApplication::setApplicationName("PoseLab-UI");
     QGuiApplication::setApplicationDisplayName("motionDetecter");
-    QCoreApplication::setApplicationVersion("0.4.0");
+    QCoreApplication::setApplicationVersion("0.5.0");
     ui::applyTheme(app);
     QCommandLineParser parser;
     parser.setApplicationDescription("motionDetecter · 相机、MP4 录制回放与 YOLOv8-pose 姿态；模型和运行库需配置");
@@ -39,7 +40,14 @@ int main(int argc, char *argv[]) {
     parser.addOption({"recording", "在 P4 打开 4.2 录制的 MP4", "file"});
     parser.addOption({"verify-recording", "验收模式：归档录像、导出报告并退出（来源未核验）", "file"});
     parser.addOption({"verify-output", "录像验收输出目录，需与verify-recording一起使用", "directory"});
+    parser.addOption({"video-input", "在P1打开本地视频进行识别", "file"});
+    parser.addOption({"start-onnx", "本地视频出帧后启动已配置的真实ONNX模型"});
     parser.process(app);
+    if ((parser.isSet("start-onnx") && !parser.isSet("video-input")) ||
+        (parser.isSet("video-input") && (parser.isSet("capture") || parser.isSet("export-samples") ||
+          parser.isSet("verify-recording") || parser.isSet("replay") || parser.isSet("recording")))) {
+        std::fprintf(stderr,"本地视频识别请单独运行，--start-onnx需搭配--video-input\n"); return 2;
+    }
     if (parser.isSet("verify-recording") != parser.isSet("verify-output") ||
         (parser.isSet("verify-recording") && (parser.isSet("capture") || parser.isSet("export-samples") ||
                                             parser.isSet("replay") || parser.isSet("recording")))) {
@@ -59,6 +67,20 @@ int main(int argc, char *argv[]) {
     w.setScenario(parser.value("scenario"));
     w.navigate(static_cast<ui::PageId>(qBound(1, parser.value("page").toInt(), 6) - 1));
     w.show();
+    if (parser.isSet("video-input")) {
+        auto page=w.findChild<ui::RealtimePage *>();
+        if (parser.isSet("start-onnx")) {
+            auto started=std::make_shared<bool>(false);
+            QObject::connect(page->camera,&camera::ICameraSource::connectionStateChanged,&w,
+                [&,started](camera::ConnectionState state) {
+                    if (state==camera::ConnectionState::Streaming && !*started) {
+                        *started=true; w.findChild<QPushButton *>("startOnnxPose")->click();
+                    }
+                });
+        }
+        if (!page->openVideoFile(parser.value("video-input"))) return 2;
+        w.navigate(ui::PageId::Realtime);
+    }
     if (parser.isSet("verify-recording")) {
         const auto output = QDir(parser.value("verify-output")).absolutePath();
         if (!QDir().mkpath(output)) return 2;

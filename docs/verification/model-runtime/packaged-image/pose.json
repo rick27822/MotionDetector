@@ -1,0 +1,253 @@
+{
+    "architecture": "arm64",
+    "backend": "onnx-yolov8-pose",
+    "blankDetected": false,
+    "image": "/Users/cherry/Desktop/project/motionDetecter/output/pose-resources/validation/bus.png",
+    "imageHeight": 1080,
+    "imageSha256": "bf5a9f8f6a89bb2ec24dff2121b2614344e76abc8a884bc66a46689ac0ee39c6",
+    "imageWidth": 810,
+    "liveCameraVerified": false,
+    "meanMs": 90.35045410000001,
+    "model": "/Users/cherry/Desktop/project/motionDetecter/output/motionDetecter.app/Contents/Resources/pose/models/yolov8n-pose.onnx",
+    "modelSha256": "8e9e151dea6843550f40643d9703e339e1122812cb8ef00f8d7e0cf65e271695",
+    "pose": {
+        "anglesDeg": {
+            "leftAnkle": null,
+            "leftElbow": 7.237793445587158,
+            "leftHip": 168.0389404296875,
+            "leftKnee": 179.2174072265625,
+            "leftShoulder": 21.93459701538086,
+            "neck": 154.4358673095703,
+            "rightAnkle": null,
+            "rightElbow": 86.5402603149414,
+            "rightHip": 170.50816345214844,
+            "rightKnee": 177.81610107421875,
+            "rightShoulder": 12.366378784179688,
+            "trunk": 1.8161767721176147
+        },
+        "detected": true,
+        "inferenceMs": 89,
+        "keypointPreset": 17,
+        "keypoints": [
+            {
+                "confidence": 0.9784553050994873,
+                "valid": true,
+                "x": 0.17685241997241974,
+                "y": 0.40916985273361206
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0.8920125961303711,
+                "valid": true,
+                "x": 0.18422287702560425,
+                "y": 0.40156039595603943
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0.9668725728988647,
+                "valid": true,
+                "x": 0.16492079198360443,
+                "y": 0.40045276284217834
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0.3983551859855652,
+                "valid": false,
+                "x": 0.1847255975008011,
+                "y": 0.40868324041366577
+            },
+            {
+                "confidence": 0.8626455664634705,
+                "valid": true,
+                "x": 0.12985563278198242,
+                "y": 0.40585407614707947
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0.9829146862030029,
+                "valid": true,
+                "x": 0.19193388521671295,
+                "y": 0.46130552887916565
+            },
+            {
+                "confidence": 0.9919247627258301,
+                "valid": true,
+                "x": 0.10198526084423065,
+                "y": 0.458949476480484
+            },
+            {
+                "confidence": 0.9237600564956665,
+                "valid": true,
+                "x": 0.2255626767873764,
+                "y": 0.5276801586151123
+            },
+            {
+                "confidence": 0.970847487449646,
+                "valid": true,
+                "x": 0.12932687997817993,
+                "y": 0.5258530378341675
+            },
+            {
+                "confidence": 0.8861857056617737,
+                "valid": true,
+                "x": 0.20271416008472443,
+                "y": 0.4955109655857086
+            },
+            {
+                "confidence": 0.9443713426589966,
+                "valid": true,
+                "x": 0.19694611430168152,
+                "y": 0.5068914294242859
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0.9953550100326538,
+                "valid": true,
+                "x": 0.18840795755386353,
+                "y": 0.5955667495727539
+            },
+            {
+                "confidence": 0.996503472328186,
+                "valid": true,
+                "x": 0.11701837927103043,
+                "y": 0.5968500971794128
+            },
+            {
+                "confidence": 0.993461012840271,
+                "valid": true,
+                "x": 0.21439042687416077,
+                "y": 0.6974048614501953
+            },
+            {
+                "confidence": 0.9952871203422546,
+                "valid": true,
+                "x": 0.10499347001314163,
+                "y": 0.7038542628288269
+            },
+            {
+                "confidence": 0.9761409759521484,
+                "valid": true,
+                "x": 0.2371811866760254,
+                "y": 0.7938526272773743
+            },
+            {
+                "confidence": 0.9802244901657104,
+                "valid": true,
+                "x": 0.0988713875412941,
+                "y": 0.8036667704582214
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            },
+            {
+                "confidence": 0,
+                "valid": false,
+                "x": 0,
+                "y": 0
+            }
+        ],
+        "keypointsAvailable": true,
+        "modelName": "onnx-yolov8-pose",
+        "sourceFrameId": 1,
+        "sourceSessionId": "public-image-check",
+        "timestampMs": 2400
+    },
+    "runtime": "/Users/cherry/Desktop/project/motionDetecter/output/motionDetecter.app/Contents/Resources/pose/runtime/lib/libonnxruntime.dylib",
+    "runtimeSha256": "55744fbe2db84d0567b2f95e212411ea3936a98c9c72d6c13395bac9b2e0505c",
+    "threads": 4,
+    "validKeypoints": 16,
+    "warmRunsMs": [
+        89.414917,
+        107.316833,
+        106.058333,
+        85.258209,
+        80.48525,
+        77.898958,
+        86.721166,
+        99.842708,
+        81.05975,
+        89.448417
+    ]
+}

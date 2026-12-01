@@ -1,0 +1,3 @@
+Verified pose resources ready: /Users/cherry/Desktop/project/motionDetecter/output/pose-resources
+Model: /Users/cherry/Desktop/project/motionDetecter/output/pose-resources/models/yolov8n-pose.onnx
+Runtime: /Users/cherry/Desktop/project/motionDetecter/output/pose-resources/runtime/lib/libonnxruntime.dylib

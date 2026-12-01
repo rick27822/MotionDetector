@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(motiondetecter VERSION 0.4.0 LANGUAGES CXX)
+project(motiondetecter VERSION 0.5.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network Sql)
@@ -28,6 +28,7 @@ add_library(motion_ui STATIC
     core/types.cpp core/types.h
     core/Mat.h core/SyntheticBody.cpp core/SyntheticBody.h
     modules/pose/IPoseBackend.h
+    modules/pose/PoseResources.cpp modules/pose/PoseResources.h
     modules/pose/PoseWorker.cpp modules/pose/PoseWorker.h
     modules/pose/SyntheticBackend.cpp modules/pose/SyntheticBackend.h
     modules/pose/OnnxBackend.cpp modules/pose/OnnxBackend.h
@@ -59,6 +60,8 @@ target_include_directories(motion_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(motion_ui PUBLIC motion_offline motion_data PoseLabCamera Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
 qt_add_executable(motiondetecter MACOSX_BUNDLE WIN32 main.cpp)
 target_link_libraries(motiondetecter PRIVATE motion_ui)
+qt_add_executable(pose_probe tools/pose_probe.cpp)
+target_link_libraries(pose_probe PRIVATE motion_ui)
 set_target_properties(motiondetecter PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME motionDetecter
     MACOSX_BUNDLE_GUI_IDENTIFIER cn.motiondetecter.poselab.ui
     MACOSX_BUNDLE_BUNDLE_VERSION ${PROJECT_VERSION}

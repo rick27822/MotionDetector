@@ -7,6 +7,7 @@
 #include <QProgressBar>
 #include <QInputDialog>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QStandardPaths>
 #include <QUrl>
 #include <QNetworkInterface>
@@ -131,6 +132,7 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     source->addItem("电脑摄像头", -2);
     source->addItem("手机扫码", -3);
     source->addItem("演示视频", -4);
+    source->addItem("本地视频", -5);
     source->setAccessibleName("画面来源");
     controls->addWidget(source);
     controls->addStretch();
@@ -191,6 +193,13 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
         note->setText(message);
     });
     connect(source, &QComboBox::currentIndexChanged, this, [this, source, note, bar, hint] {
+        if (source->currentData().toInt() == -5 && !m_openingVideoFile) {
+            const auto file = QFileDialog::getOpenFileName(this, "选择待识别的视频", {}, "视频 (*.mp4 *.mov *.avi *.mkv)");
+            if (file.isEmpty()) {
+                QSignalBlocker block(source); source->setCurrentIndex(source->findData(m_sampleIndex)); return;
+            }
+            m_videoPath = file;
+        }
         emit sourceChangeRequested(source->currentData().toInt() < -1);
         camera->stop();
         emit captureSourceChanged({});
@@ -198,6 +207,7 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
         m_pairing = {};
         m_sampleIndex = source->currentData().toInt();
         const bool live = m_sampleIndex < -1;
+        if (m_sampleIndex == -5) findChild<QPushButton *>("videoFit")->setChecked(true);
         video->setCameraMode(live);
         bar->setVisible(!live);
         hint->setVisible(!live);
@@ -297,6 +307,17 @@ void RealtimePage::connectCamera(bool phone, int deviceIndex) {
     if (m_source->currentIndex() != index) m_source->setCurrentIndex(index);
     else if (!m_started) toggleCamera();
 }
+bool RealtimePage::openVideoFile(const QString &path) {
+    if (!QFileInfo(path).isFile()) return false;
+    m_videoPath = QFileInfo(path).absoluteFilePath();
+    m_openingVideoFile = true;
+    if (m_sampleIndex == -5) {
+        emit sourceChangeRequested(true);
+        camera->stop(); m_started = false; toggleCamera();
+    } else m_source->setCurrentIndex(m_source->findData(-5));
+    m_openingVideoFile = false;
+    return m_started;
+}
 void RealtimePage::disconnectCamera() {
     if (m_sampleIndex < -1 && m_started) toggleCamera();
 }
@@ -313,7 +334,7 @@ void RealtimePage::toggleCamera() {
         emit camera->statusChanged("已停止采集");
         emit captureSourceChanged({});
     } else {
-        QString deviceId = m_sampleIndex == -4 ? "demo" : QString("usb:%1").arg(m_pcIndex);
+        QString deviceId = m_sampleIndex == -5 ? QUrl::fromLocalFile(m_videoPath).toString() : m_sampleIndex == -4 ? "demo" : QString("usb:%1").arg(m_pcIndex);
         const bool rtsp = m_sampleIndex == -3 && m_state->config.networkProtocol == "RTSP";
         if (rtsp) {
             bool ok = false;
@@ -339,7 +360,7 @@ void RealtimePage::toggleCamera() {
         }
         m_started = true;
         applyCaptureSettings();
-        emit captureSourceChanged(m_sampleIndex == -4 ? "演示视频（合成）" : rtsp ? "RTSP 网络摄像头" : m_sampleIndex == -3 ? "手机摄像头" : "电脑摄像头");
+        emit captureSourceChanged(m_sampleIndex == -5 ? "本地视频（来源未核验）" : m_sampleIndex == -4 ? "演示视频（合成）" : rtsp ? "RTSP 网络摄像头" : m_sampleIndex == -3 ? "手机摄像头" : "电脑摄像头");
         camera->connectDevice(deviceId);
         camera->startStream();
     }

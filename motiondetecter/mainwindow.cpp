@@ -14,6 +14,7 @@
 #include <QTimer>
 #include <QSignalBlocker>
 #include <QEventLoop>
+#include "modules/pose/PoseResources.h"
 using namespace ui;
 MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(parent) {
     setWindowTitle("motionDetecter · 动作捕捉检测系统 · UI 样例");
@@ -152,7 +153,8 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
             m_archiveRecording = event["recordingId"].toString();
             const bool synthetic = realtime->camera->deviceInfo().protocol == "demo" ||
                                    (m_posePipeline->ready() && m_posePipeline->synthetic());
-            m_sessions->beginRecording(m_archiveRecording, synthetic ? "synthetic" : "real-capture",
+            const auto sourceKind = synthetic ? "synthetic" : realtime->camera->deviceInfo().protocol == "File" ? "external-unverified" : "real-capture";
+            m_sessions->beginRecording(m_archiveRecording, sourceKind,
                 {{"name", "录像 " + QDateTime::currentDateTime().toString("MM-dd HH:mm:ss")},
                  {"uiConfig", m_state->config.toJson()}, {"poseBackend", m_posePipeline->backendName()},
                  {"modelPath", m_modelPath}});
@@ -208,7 +210,10 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
         m_posePipeline->stop();
     });
     connect(m_state,&AppState::configChanged,this,[this] {
-        if (m_poseRequested) m_posePipeline->start(m_state->config,m_modelPath,m_poseSynthetic);
+        if (m_poseRequested) {
+            m_modelPath = pose::modelResourcePath(m_state->config.poseModelPath);
+            m_posePipeline->start(m_state->config,m_modelPath,m_poseSynthetic);
+        }
     });
     auto playback = new PlaybackPage(m_state, m_sessions);
     m_pages->addWidget(playback);

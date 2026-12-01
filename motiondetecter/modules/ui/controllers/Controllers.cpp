@@ -29,6 +29,7 @@ QJsonObject UiConfig::toJson() const {
             {"fps", fps},
             {"threads", threads},
             {"storagePath", storagePath},
+            {"poseModelPath", poseModelPath}, {"poseRuntimePath", poseRuntimePath},
             {"enabledPoints", QJsonArray::fromStringList(enabledPoints)}};
 }
 bool UiConfig::fromJson(const QJsonObject &o, UiConfig &out, QString &error) {
@@ -37,6 +38,11 @@ bool UiConfig::fromJson(const QJsonObject &o, UiConfig &out, QString &error) {
         return false;
     }
     UiConfig c;
+    for (const char *key : {"poseModelPath", "poseRuntimePath"}) {
+        if (o.contains(QLatin1String(key)) && !o.value(QLatin1String(key)).isString()) {
+            error = "模型或运行库路径格式无效"; return false;
+        }
+    }
     c.confidence = float(o.value("confidence").toDouble(-1));
     c.smoothing = float(o.value("smoothing").toDouble(-1));
     c.interpolate = o.value("interpolate").toBool(true);
@@ -52,6 +58,8 @@ bool UiConfig::fromJson(const QJsonObject &o, UiConfig &out, QString &error) {
     c.fps = o.value("fps").toInt();
     c.threads = o.value("threads").toInt();
     c.storagePath = o.value("storagePath").toString();
+    c.poseModelPath = o.value("poseModelPath").toString();
+    c.poseRuntimePath = o.value("poseRuntimePath").toString();
     c.enabledPoints.clear();
     for (auto v : o.value("enabledPoints").toArray())
         c.enabledPoints.append(v.toString());
@@ -83,6 +91,7 @@ QJsonObject storedUiConfig(const UiConfig &c) {
         if (i <= 10 ? (i != core::kpNose || c.nose) : c.enabledPoints.contains(core::keypointName(i))) mask |= 1ull << i;
     return {{"ui", c.toJson()},
         {"pose", QJsonObject{{"model", "YOLOv8Pose"}, {"confidenceThreshold", c.confidence},
+            {"modelPath", c.poseModelPath}, {"runtimePath", c.poseRuntimePath},
             {"smoothingAlpha", c.smoothing}, {"interpolateMissing", c.interpolate}, {"enableNose", c.nose},
             {"threads", c.threads}, {"useGpu", false}, {"inputWidth", 640}, {"inputHeight", 640},
             {"keypointPreset", 17}, {"keypointMask", QString::number(mask)}}},
@@ -101,6 +110,8 @@ bool restoredUiConfig(const QJsonObject &document, UiConfig &c, QString &error) 
     c.networkProtocol = capture["networkProtocol"].toString(c.networkProtocol);
     c.adaptiveQuality = capture["adaptiveQuality"].toBool(c.adaptiveQuality);
     c.storagePath = document["settings"].toObject()["savePath"].toString();
+    c.poseModelPath = p["modelPath"].toString(c.poseModelPath);
+    c.poseRuntimePath = p["runtimePath"].toString(c.poseRuntimePath);
     const auto mask = p["keypointMask"].toString().toULongLong(nullptr, 0);
     c.enabledPoints.clear();
     for (int i=11; i<core::kKeypointCount; ++i)

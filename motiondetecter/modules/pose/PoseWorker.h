@@ -24,7 +24,8 @@ public:
 
     // UI integration calls these only on the worker thread. No implicit fallback.
     bool configureBackend(const core::PoseConfig &, const QString &modelPath,
-                          bool synthetic, QString &error);
+                          bool synthetic, QString &error, const QString &runtimePath = {});
+    QString backendName() const;
     void resetTracking();
     void unloadBackend();
     core::PoseResult estimateFrame(const core::MatPtr &frame, qint64 timestampMs) {

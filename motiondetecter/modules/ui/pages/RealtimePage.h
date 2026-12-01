@@ -18,6 +18,7 @@ class RealtimePage : public QWidget {
     CameraStream *camera;
     void connectCamera(bool phone, int deviceIndex = 0);
     void disconnectCamera();
+    bool openVideoFile(const QString &path);
     bool cameraSelected() const { return m_sampleIndex < -1; }
     void selectPoseOnly();
     void setInferencePreview(bool enabled);
@@ -45,6 +46,8 @@ class RealtimePage : public QWidget {
     bool m_cameraFrame = false, m_recordingCamera = false, m_recordPending = false;
     QLabel *m_recordResult;
     QString m_phoneHost, m_captureSession;
+    QString m_videoPath;
+    bool m_openingVideoFile = false;
     QImage m_pairing;
     QWidget *m_hintCard;
     qint64 m_frameId = -1, m_frameTime = -1;

@@ -1,0 +1,53 @@
+[
+  {
+    "threads": 1,
+    "meanMs": 163.02757910000003,
+    "samplesMs": [
+      149.346375,
+      165.017584,
+      164.383125,
+      164.215541,
+      166.391,
+      164.011333,
+      164.118667,
+      164.669125,
+      164.20325,
+      163.919791
+    ],
+    "scope": "CPU inference with preprocessing/postprocessing; public still image; not end-to-end fps"
+  },
+  {
+    "threads": 2,
+    "meanMs": 76.6957084,
+    "samplesMs": [
+      77.136292,
+      76.703166,
+      77.069292,
+      76.918625,
+      76.487458,
+      76.384042,
+      76.4535,
+      76.642667,
+      76.705625,
+      76.456417
+    ],
+    "scope": "CPU inference with preprocessing/postprocessing; public still image; not end-to-end fps"
+  },
+  {
+    "threads": 4,
+    "meanMs": 72.1600626,
+    "samplesMs": [
+      72.014375,
+      73.5505,
+      72.923333,
+      70.20275,
+      72.912834,
+      72.685208,
+      73.2045,
+      71.52475,
+      72.389167,
+      70.193209
+    ],
+    "scope": "CPU inference with preprocessing/postprocessing; public still image; not end-to-end fps"
+  }
+]

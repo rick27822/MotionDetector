@@ -1,0 +1,4 @@
+PASS: packaged helper started from /private/tmp with MOCAP model/runtime environment overrides removed.
+PASS: both the model and runtime were automatically loaded from inside motionDetecter.app.
+PASS: model and signed-runtime SHA-256 match the bundled manifest; actual ONNX inference detected 16 valid points; blank image detected no person.
+The input is an official public still image. No live camera, motion accuracy or 25fps result is claimed.

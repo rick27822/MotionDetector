@@ -1,0 +1,1 @@
+backend=onnx-yolov8-pose; detected=1; valid keypoints=17; blank detected=0; mean=77.04 ms

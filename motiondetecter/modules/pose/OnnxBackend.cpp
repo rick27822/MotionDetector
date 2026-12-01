@@ -1,4 +1,5 @@
 #include "OnnxBackend.h"
+#include "PoseResources.h"
 
 #include "onnx/ort_shim.h"
 
@@ -81,8 +82,8 @@ void letterbox(const core::Mat &m, std::vector<float> &dst, float *scaleOut, flo
     const float scale = std::min(float(kInputSize) / float(w), float(kInputSize) / float(h));
     const int nw = std::min(kInputSize, int(std::lround(float(w) * scale)));
     const int nh = std::min(kInputSize, int(std::lround(float(h) * scale)));
-    const float padX = float(kInputSize - nw) * 0.5f;
-    const float padY = float(kInputSize - nh) * 0.5f;
+    const float padX = float((kInputSize - nw) / 2);
+    const float padY = float((kInputSize - nh) / 2);
 
     for (int y = 0; y < nh; ++y) {
         for (int x = 0; x < nw; ++x) {
@@ -117,8 +118,8 @@ struct OnnxBackend::Impl {
     std::vector<float> inputBuf;
 };
 
-OnnxBackend::OnnxBackend(QString modelPath)
-    : m_impl(std::make_unique<Impl>()), m_modelPath(std::move(modelPath))
+OnnxBackend::OnnxBackend(QString modelPath, QString runtimePath)
+    : m_impl(std::make_unique<Impl>()), m_modelPath(std::move(modelPath)), m_runtimePath(std::move(runtimePath))
 {
 }
 
@@ -129,12 +130,7 @@ OnnxBackend::~OnnxBackend()
 
 QString OnnxBackend::defaultModelPath()
 {
-    // 显式开启：只有设置了 MOCAP_POSE_MODEL 才用真模型。
-    // 这样默认（双击 exe）仍然走演示数据源，不会因为放了模型就把演示骨架弄没。
-    const QByteArray env = qgetenv("MOCAP_POSE_MODEL");
-    if (env.isEmpty()) return QString();
-    if (env == "off" || env == "synthetic" || env == "0") return QString();
-    return QString::fromLocal8Bit(env);
+    return modelResourcePath();
 }
 
 bool OnnxBackend::load(const core::PoseConfig &config, QString *error)
@@ -163,7 +159,7 @@ bool OnnxBackend::load(const core::PoseConfig &config, QString *error)
     const QString libraryName = QStringLiteral("libonnxruntime.so");
 #endif
     QStringList candidates;
-    const auto configuredLibrary = qEnvironmentVariable("MOCAP_ORT_LIBRARY");
+    const auto configuredLibrary = runtimeResourcePath(m_runtimePath, m_modelPath);
     if (!configuredLibrary.isEmpty()) candidates << configuredLibrary;
     else candidates << QCoreApplication::applicationDirPath() + '/' + libraryName
                     << QFileInfo(m_modelPath).absolutePath() + '/' + libraryName;

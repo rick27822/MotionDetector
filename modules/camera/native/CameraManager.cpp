@@ -137,12 +137,13 @@ bool CameraManager::connectDevice(const QString &id) {
     const bool phone = id.startsWith("phone:") && !QHostAddress(address).isNull();
     const QUrl url(id, QUrl::StrictMode);
     const bool rtsp = url.scheme()=="rtsp" && url.isValid() && !url.host().isEmpty();
-    if (!usb && !phone && !rtsp && id != "demo") return false;
+    const bool file = url.isLocalFile() && QFileInfo(url.toLocalFile()).isFile();
+    if (!usb && !phone && !rtsp && !file && id != "demo") return false;
     if (endpoint != id) stop();
     endpoint = id;
     device.id = rtsp ? "rtsp:"+url.host() : id;
-    device.protocol = rtsp ? "RTSP" : phone ? "WebRTC" : usb ? "USB" : "demo";
-    device.name = rtsp ? "RTSP 网络摄像头" : phone ? "手机摄像头" : usb ? "电脑摄像头 "+address : "合成演示";
+    device.protocol = file ? "File" : rtsp ? "RTSP" : phone ? "WebRTC" : usb ? "USB" : "demo";
+    device.name = file ? "本地视频 · "+QFileInfo(url.toLocalFile()).fileName() : rtsp ? "RTSP 网络摄像头" : phone ? "手机摄像头" : usb ? "电脑摄像头 "+address : "合成演示";
     if (selected.isNull()) setState(ConnectionState::Selected);
     return true;
 }
@@ -150,7 +151,8 @@ bool CameraManager::startStream() {
     if (device.id.isEmpty()) return false;
     if (!selected.isNull()) return true;
     const auto address = device.id.section(':',1);
-    if (device.protocol=="RTSP") start(endpoint);
+    if (device.protocol=="File") start(QUrl(endpoint).toLocalFile());
+    else if (device.protocol=="RTSP") start(endpoint);
     else if (device.id.startsWith("phone:")) start("phone",address);
     else if (device.id == "demo") start("demo");
     else {

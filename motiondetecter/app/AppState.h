@@ -12,6 +12,7 @@ struct UiConfig {
     QString resolution = "1920 × 1080";
     int fps = 30, threads = 4;
     QString storagePath;
+    QString poseModelPath, poseRuntimePath;
     QStringList enabledPoints = {"左肩", "右肩", "左肘", "右肘", "左腕", "右腕",
                                  "左髋", "右髋", "左膝", "右膝", "左踝", "右踝"};
     QJsonObject toJson() const;

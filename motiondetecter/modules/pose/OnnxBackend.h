@@ -16,7 +16,7 @@ namespace pose {
 class OnnxBackend : public IPoseBackend
 {
 public:
-    explicit OnnxBackend(QString modelPath);
+    explicit OnnxBackend(QString modelPath, QString runtimePath = {});
     ~OnnxBackend() override;
 
     QString name() const override { return QStringLiteral("onnx-yolov8-pose"); }
@@ -28,13 +28,14 @@ public:
     bool infer(const core::Mat &frame, qint64 timestampMs,
                QVector<core::Keypoint> *out) override;
 
-    /// 默认模型路径：环境变量 MOCAP_POSE_MODEL，否则 exe 同级 models/yolov8n-pose.onnx
+    /// Explicit environment override, then bundled/project resources.
     static QString defaultModelPath();
 
 private:
     struct Impl;
     std::unique_ptr<Impl> m_impl;
     QString m_modelPath;
+    QString m_runtimePath;
     core::PoseConfig m_config;
     bool m_ready = false;
 };

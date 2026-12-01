@@ -4,6 +4,9 @@
 #include "modules/ui/pages/RealtimePage.h"
 #include "modules/ui/widgets/VideoView.h"
 #include "modules/ui/theme/Theme.h"
+#include "modules/pose/PoseResources.h"
+#include "modules/pose/PoseWorker.h"
+#include <QLineEdit>
 #include "../../modules/analysis/FullPoseAdapter.h"
 #include <QComboBox>
 #include <QFile>
@@ -31,6 +34,67 @@ class SessionUiTests : public QObject {
     }
 private slots:
     void initTestCase() { applyTheme(*qApp); }
+    void realOnnxBackendImageAndMissingPerson() {
+        const auto path=qEnvironmentVariable("POSELAB_REAL_IMAGE");
+        if (path.isEmpty()) QSKIP("Requires downloaded public image and real resources");
+        pose::PoseWorker worker;
+        auto config=core::PoseConfig::defaults(); config.useGpu=false;
+        config.smoothingAlpha=1; config.interpolateMissing=false; config.confidenceThreshold=.5f;
+        QString error;
+        QVERIFY2(worker.configureBackend(config,pose::modelResourcePath(),false,error),qPrintable(error));
+        QCOMPARE(worker.backendName(),QString("onnx-yolov8-pose"));
+        QImage image(path); QVERIFY(!image.isNull());
+        auto p=worker.estimateFrame(std::make_shared<const core::Mat>(core::Mat::fromImage(image)),0);
+        QVERIFY(p.detected); QCOMPARE(p.keypoints.size(),33);
+        QVERIFY(p.hasAngle(core::JointAngle::LeftKnee));
+        QVERIFY(p.hasAngle(core::JointAngle::RightKnee));
+        auto empty=worker.estimateFrame(std::make_shared<const core::Mat>(image.width(),image.height()),200);
+        QVERIFY(!empty.detected); QCOMPARE(empty.validAngles,quint32(0));
+    }
+    void realOnnxFilePreviewRecordingAndFailureRecovery() {
+        const auto path=qEnvironmentVariable("POSELAB_REAL_VIDEO");
+        if (path.isEmpty()) QSKIP("Requires public-photo video and real resources");
+        QTemporaryDir directory; MainWindow w(directory.path()); w.show();
+        auto page=w.findChild<RealtimePage *>();
+        QVERIFY(page->openVideoFile(path));
+        QTRY_COMPARE_WITH_TIMEOUT(page->camera->deviceInfo().state,camera::ConnectionState::Streaming,10000);
+        QCOMPARE(page->camera->deviceInfo().protocol,QString("File"));
+        w.findChild<QPushButton *>("startOnnxPose")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(w.posePipeline()->ready(),10000);
+        QVERIFY(!w.posePipeline()->synthetic());
+        QTRY_VERIFY_WITH_TIMEOUT(w.realtime()->pose().detected,10000);
+        QVERIFY(w.realtime()->pose().modelName.contains("onnx"));
+        QVERIFY(w.realtime()->pose().hasAngle(core::JointAngle::LeftKnee));
+        const auto evidence=qEnvironmentVariable("POSELAB_EVIDENCE_DIR");
+        if (!evidence.isEmpty()) {
+            QDir().mkpath(evidence); w.findChild<QLabel *>("feedbackToast")->hide();
+            w.grab().save(evidence+"/real-onnx-p1.png");
+            w.navigate(PageId::DetectionConfig); w.grab().save(evidence+"/real-onnx-config.png");
+            w.navigate(PageId::Realtime);
+        }
+        QSignalSpy imported(w.sessions(),&SessionController::archiveImported);
+        QJsonObject recording;
+        connect(page->camera,&CameraStream::recordingChanged,&w,[&](const QJsonObject &e) {recording=e;});
+        QVERIFY(page->camera->startRecording(directory.filePath("videos")));
+        QTRY_COMPARE_WITH_TIMEOUT(recording["state"].toString(),QString("started"),5000);
+        QTest::qWait(1200); page->camera->stopRecording();
+        QTRY_COMPARE_WITH_TIMEOUT(imported.size(),1,10000);
+        const auto stored=w.sessions()->current(); QVERIFY(stored && stored->archived);
+        QCOMPARE(stored->sourceKind,QString("external-unverified"));
+        QVERIFY(!stored->document["poses"].toArray().isEmpty());
+        QVERIFY(stored->document["poses"].toArray().first().toObject()["modelName"].toString().contains("onnx"));
+        auto config=w.state()->config; config.poseModelPath=directory.filePath("missing.onnx");
+        QVERIFY(w.settings()->apply(config));
+        QTRY_VERIFY_WITH_TIMEOUT(w.posePipeline()->status().startsWith("模型加载失败"),5000);
+        QVERIFY(!w.posePipeline()->ready()); QVERIFY(!w.realtime()->pose().detected);
+        config.poseModelPath.clear(); QVERIFY(w.settings()->apply(config));
+        QTRY_VERIFY_WITH_TIMEOUT(w.posePipeline()->ready(),10000);
+        QTRY_VERIFY_WITH_TIMEOUT(w.realtime()->pose().detected,10000);
+        w.close();
+        MainWindow restarted(directory.path());
+        QVERIFY(restarted.state()->config.poseModelPath.isEmpty());
+        QVERIFY(restarted.state()->config.poseRuntimePath.isEmpty());
+    }
     void realRecordingFormatArchiveRestartAndExports() {
         QTemporaryDir directory;
         {

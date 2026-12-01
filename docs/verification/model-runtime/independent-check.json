@@ -1,0 +1,23 @@
+{
+  "runtimeVersion": "1.20.1",
+  "checks": [
+    {
+      "image": "bus.png",
+      "maxCoordinateConfidenceError": 4.768371586472142e-08,
+      "maxKneeAngleErrorDeg": 0.00012621616733099472,
+      "validKeypoints": 16,
+      "blankDetected": false,
+      "meanMs": 79.3918667
+    },
+    {
+      "image": "bus-odd.png",
+      "maxCoordinateConfidenceError": 1.1920928955078125e-07,
+      "maxKneeAngleErrorDeg": 7.257773566493597e-05,
+      "validKeypoints": 17,
+      "blankDetected": false,
+      "meanMs": 91.1803
+    }
+  ],
+  "wrongLayoutRejected": true,
+  "notes": "Public still images; the reference checks implementation consistency, not ground-truth accuracy or live motion."
+}
