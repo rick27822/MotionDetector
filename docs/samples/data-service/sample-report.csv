@@ -1,0 +1,6 @@
+﻿session_id,source_session_id,source_kind,source_frame_id,capture_timestamp_ms,video_pts,video_time_ms,pose_present,keypoints_available,leftKnee_deg,rightKnee_deg,leftHip_deg,rightHip_deg,trunk_deg,leftElbow_deg,rightElbow_deg,leftShoulder_deg,rightShoulder_deg,neck_deg,leftAnkle_deg,rightAnkle_deg
+"synthetic-session","capture-test","synthetic",10,4200,0,0.000,1,1,170.000000,170.000000,,,0.000000,,,,,,,
+"synthetic-session","capture-test","synthetic",11,4400,18000,200.000,1,1,140.000000,140.000000,,,0.000000,,,,,,,
+"synthetic-session","capture-test","synthetic",12,4600,36000,400.000,1,1,90.000000,90.000000,,,0.000000,,,,,,,
+"synthetic-session","capture-test","synthetic",13,4800,54000,600.000,1,1,140.000000,140.000000,,,0.000000,,,,,,,
+"synthetic-session","capture-test","synthetic",14,5000,72000,800.000,1,1,170.000000,170.000000,,,0.000000,,,,,,,

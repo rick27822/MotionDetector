@@ -5,7 +5,7 @@
 
 // M0 proposal v0.1: team approval required before freezing.
 namespace motion {
-enum class Status { Ok, NoData, NotFound, InvalidArgument, NotImplemented };
+enum class Status { Ok, NoData, NotFound, InvalidArgument, NotImplemented, IoError, DatabaseError, UnsupportedVersion, Busy };
 struct Result {
     Status status = Status::Ok;
     std::string message;

@@ -1,0 +1,35 @@
+{
+  "version": "squat-engineering-v0.1",
+  "status": "proposal",
+  "enabled": false,
+  "teamApproved": false,
+  "targetRomDeg": 90,
+  "symmetryFullCreditDifference": 0.1,
+  "symmetryZeroCreditDifference": 0.3,
+  "weights": {
+    "rom": 0.5,
+    "symmetry": 0.3,
+    "trunk": 0.2
+  },
+  "grades": {
+    "A": 8,
+    "B": 6
+  },
+  "cycleDetection": {
+    "standingDeg": 160,
+    "bottomDeg": 120,
+    "minCycleMs": 500,
+    "maxGapMs": 500
+  },
+  "trunk": {
+    "enabled": false,
+    "definitionConfirmed": false,
+    "angleDefinition": null,
+    "fullCreditDeg": null,
+    "zeroCreditDeg": null
+  },
+  "aggregation": "mean_of_valid_complete_cycle_scores",
+  "allowPartialComposite": false,
+  "viewProtocolConfirmed": false,
+  "clinicalUse": false
+}

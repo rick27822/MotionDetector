@@ -1,0 +1,9 @@
+TEMPLATE = app
+TARGET = config_tests
+CONFIG += console c++17
+CONFIG -= app_bundle
+QT = core
+INCLUDEPATH += .
+SOURCES += tests/config_tests.cpp modules/analysis/ConfigStore.cpp
+HEADERS += modules/analysis/ConfigStore.h
+win32-msvc:QMAKE_CXXFLAGS += /utf-8

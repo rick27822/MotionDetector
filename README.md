@@ -161,3 +161,13 @@ POSELAB_EVIDENCE_DIR="$PWD/docs/verification/ui-stage1/states" \
 - `vendor/analysis_m0/`：陈艺夫M0类型和Mock，私有头路径已隔离。
 
 后续接真实模块时，需要新增相机桥接、视频解码/录制和真实数据服务适配器，并补齐就绪/失败通知与时间戳契约；不能仅删除“样例”文字就视为完成集成。
+
+实时动作提示与逐帧计次见docs/week03-realtime.md，P1交接见docs/week03-ui-handoff.md。独立演示realtime_demo，qmake入口week3.pro。个人模块5组测试通过，真实P1联合验收待完成。
+
+## 第四周配置存储（个人模块）
+
+ConfigStore实际文件存取、原子写入、错误处理和重启恢复已实现。构建开启MOTION_ENABLE_CONFIG_STORE，qmake入口week4.pro。说明见docs/week04-config.md，P3/P6接入与schema待确认项见docs/week04-config-handoff.md。当前未接入主UI或旧IDataManager，不代表配置已下发设备/模型。
+
+## 新安排：会话、完整姿态与正式导出
+
+2026-11-30在week05-data完成个人数据服务，复用分析算法；见docs/session-schema-v1.md、docs/week05-data-handoff.md和docs/week05-test-report.md。DataManager已实现旧IDataManager，完整姿态走独立SessionStore接口。开启MOTION_ENABLE_DATA_STORE构建，qmake入口week5.pro。CSV/HTML/Markdown示例见docs/samples/data-service。UI接线、公共契约确认及真人验收仍待共同完成。
