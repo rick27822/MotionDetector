@@ -9,6 +9,7 @@ class VideoView : public QWidget {
     explicit VideoView(bool playback = false, QWidget *parent = nullptr);
     void setSourceNote(const QString &note) { m_sourceNote = note; update(); }
     void setPose(const core::PoseResult &pose);
+    const core::PoseResult &pose() const { return m_pose; }
     void setOverlay(bool skeleton, bool angles);
     void setAvailable(bool available);
     void setMirror(bool mirror);

@@ -1,6 +1,9 @@
 #include "Controllers.h"
 #include "modules/ui/adapters/OfflineAnalysisAdapter.h"
 #include "modules/ui/adapters/PoseSampleReader.h"
+#include "modules/ui/adapters/SessionDataService.h"
+#include "../../../../modules/analysis/FullPoseAdapter.h"
+#include "../../../../modules/analysis/ConfigStore.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -72,28 +75,70 @@ bool UiConfig::fromJson(const QJsonObject &o, UiConfig &out, QString &error) {
     error.clear();
     return true;
 }
+namespace {
+QJsonObject storedUiConfig(const UiConfig &c) {
+    const auto dimensions = c.resolution.split(" × ");
+    quint64 mask = 0;
+    for (int i=0; i<core::kKeypointCount; ++i)
+        if (i <= 10 ? (i != core::kpNose || c.nose) : c.enabledPoints.contains(core::keypointName(i))) mask |= 1ull << i;
+    return {{"ui", c.toJson()},
+        {"pose", QJsonObject{{"model", "YOLOv8Pose"}, {"confidenceThreshold", c.confidence},
+            {"smoothingAlpha", c.smoothing}, {"interpolateMissing", c.interpolate}, {"enableNose", c.nose},
+            {"threads", c.threads}, {"useGpu", false}, {"inputWidth", 640}, {"inputHeight", 640},
+            {"keypointPreset", 17}, {"keypointMask", QString::number(mask)}}},
+        {"capture", QJsonObject{{"width", dimensions.value(0).toInt()}, {"height", dimensions.value(1).toInt()},
+            {"fps", c.fps}, {"mirror", c.mirror}, {"networkProtocol", c.networkProtocol}, {"adaptiveQuality", c.adaptiveQuality}}},
+        {"settings", QJsonObject{{"savePath", c.storagePath}}}};
+}
+bool restoredUiConfig(const QJsonObject &document, UiConfig &c, QString &error) {
+    if (document.contains("ui") && !UiConfig::fromJson(document["ui"].toObject(), c, error)) return false;
+    const auto p = document["pose"].toObject(), capture = document["capture"].toObject();
+    c.confidence = float(p["confidenceThreshold"].toDouble());
+    c.smoothing = float(p["smoothingAlpha"].toDouble()); c.threads = p["threads"].toInt();
+    c.interpolate = p["interpolateMissing"].toBool(); c.nose = p["enableNose"].toBool();
+    c.resolution = QString("%1 × %2").arg(capture["width"].toInt()).arg(capture["height"].toInt());
+    c.fps = capture["fps"].toInt(); c.mirror = capture["mirror"].toBool();
+    c.networkProtocol = capture["networkProtocol"].toString(c.networkProtocol);
+    c.adaptiveQuality = capture["adaptiveQuality"].toBool(c.adaptiveQuality);
+    c.storagePath = document["settings"].toObject()["savePath"].toString();
+    const auto mask = p["keypointMask"].toString().toULongLong(nullptr, 0);
+    c.enabledPoints.clear();
+    for (int i=11; i<core::kKeypointCount; ++i)
+        if ((mask & (1ull << i)) && !core::keypointName(i).isEmpty()) c.enabledPoints.append(core::keypointName(i));
+    // UI deliberately supports a smaller set than the storage schema. Unsupported
+    // values surface an error and preserve the file rather than silently clamping it.
+    UiConfig checked;
+    return UiConfig::fromJson(c.toJson(), checked, error);
+}
+}
 SettingsController::SettingsController(AppState *s, QString d, QObject *p)
     : QObject(p), m_state(s), m_directory(std::move(d)) {
     m_state->config.storagePath = m_directory + "/demo-sessions";
-    QFile f(configFile());
-    if (f.exists()) {
-        if (!f.open(QFile::ReadOnly)) {
-            m_error = f.errorString();
-            return;
-        }
-        QJsonParseError pe;
-        auto doc = QJsonDocument::fromJson(f.readAll(), &pe);
-        UiConfig c;
-        if (pe.error != QJsonParseError::NoError || !UiConfig::fromJson(doc.object(), c, m_error)) {
-            if (m_error.isEmpty())
-                m_error = "配置文件损坏，使用默认值";
-            return;
-        }
-        m_state->config = c;
+    motion::ConfigStore store(m_directory);
+    QJsonObject document;
+    const auto loaded = store.load(document);
+    if (loaded.ok()) {
+        auto config = m_state->config;
+        if (restoredUiConfig(document, config, m_error)) m_state->config = config;
+        return;
     }
+    if (loaded.status != motion::ConfigStatus::NotFound) { m_error = loaded.message; return; }
+    QFile legacy(m_directory + "/ui-config.json");
+    if (!legacy.exists()) return;
+    if (!legacy.open(QFile::ReadOnly)) { m_error = legacy.errorString(); return; }
+    QJsonParseError error;
+    const auto old = QJsonDocument::fromJson(legacy.readAll(), &error);
+    UiConfig config;
+    if (error.error != QJsonParseError::NoError || !UiConfig::fromJson(old.object(), config, m_error)) {
+        if (m_error.isEmpty()) m_error = "原UI配置损坏，文件已保留";
+        return;
+    }
+    m_state->config = config;
+    const auto migrated = store.update(storedUiConfig(config));
+    if (!migrated.ok()) m_error = "原设置已读取，但迁移失败：" + migrated.message;
 }
 QString SettingsController::configFile() const {
-    return m_directory + "/ui-config.json";
+    return motion::ConfigStore(m_directory).configPath();
 }
 bool SettingsController::apply(const UiConfig &config) {
     UiConfig validated;
@@ -103,8 +148,8 @@ bool SettingsController::apply(const UiConfig &config) {
         emit feedback(err, false);
         return false;
     }
-    if (m_state->recording) {
-        m_error = "请先停止样例录制，再修改配置";
+    if (m_state->recording || m_state->captureRecording) {
+        m_error = "请先结束录像，再修改配置";
         emit feedback(m_error, false);
         return false;
     }
@@ -113,21 +158,10 @@ bool SettingsController::apply(const UiConfig &config) {
         emit feedback(m_error, false);
         return false;
     }
-    if (!QDir().mkpath(m_directory)) {
-        m_error = "无法创建配置目录";
-        emit feedback(m_error, false);
-        return false;
-    }
-    QSaveFile f(configFile());
-    if (!f.open(QFile::WriteOnly)) {
-        m_error = f.errorString();
-        emit feedback(m_error, false);
-        return false;
-    }
-    auto bytes = QJsonDocument(validated.toJson()).toJson();
-    if (f.write(bytes) != bytes.size() || !f.commit()) {
-        m_error = f.errorString();
-        emit feedback(m_error, false);
+    const auto saved = motion::ConfigStore(m_directory).update(storedUiConfig(validated));
+    if (!saved.ok()) {
+        m_error = saved.message;
+        emit feedback("配置保存失败：" + m_error, false);
         return false;
     }
     m_state->config = validated;
@@ -249,6 +283,47 @@ qint64 DetectionController::recordingMs() const {
 SessionController::SessionController(AppState *s, QString d, QObject *p)
     : QObject(p), m_state(s), m_directory(std::move(d)),
       m_analysis(std::make_unique<OfflineAnalysisAdapter>()) {
+    m_data = new SessionDataService(m_directory, this);
+    connect(m_data, &SessionDataService::listed, this, [this](const QJsonArray &items, const QString &error) {
+        m_historyReady = true;
+        if (!error.isEmpty()) {
+            m_loadError = error;
+            emit feedback("历史会话读取失败：" + error, false);
+            return;
+        }
+        for (const auto &value : items) {
+            const auto o = value.toObject();
+            const auto id = o["id"].toString();
+            bool found = false;
+            for (const auto &s : m_state->sessions) if (s.id == id) found = true;
+            if (found) continue;
+            DemoSession s;
+            s.id = id; s.name = o["name"].toString(); s.date = o["startedAtUtc"].toString();
+            s.status = "已归档 · 点击读取"; s.archived = true; s.loaded = false;
+            s.synthetic = false; s.durationMs = 0;
+            m_state->sessions.append(s);
+        }
+        emit m_state->sessionsChanged();
+        if (m_selectionRequest == 0 && !items.isEmpty()) select(items.first().toObject()["id"].toString());
+    });
+    connect(m_data, &SessionDataService::loaded, this,
+            [this](const QString &, quint64 request, const QJsonObject &document, const QString &error) {
+        if (request != m_selectionRequest) return;
+        if (!error.isEmpty()) { emit feedback("会话读取失败：" + error, false); return; }
+        acceptDocument(document, true);
+    });
+    connect(m_data, &SessionDataService::imported, this, [this](quint64 request, const QJsonObject &document, const QString &error) {
+        if (!error.isEmpty()) { emit feedback("录像归档失败，原视频仍保留：" + error, false); return; }
+        acceptDocument(document, request == m_selectionRequest);
+        emit archiveImported(document["id"].toString());
+        emit feedback("录像已归档，可在回放和分析页查看，重启后仍可读取。", true);
+    });
+    connect(m_data, &SessionDataService::exported, this,
+            [this](const QString &, const QString &path, const QString &error) {
+        emit exportFinished(path, error.isEmpty());
+        emit feedback(error.isEmpty() ? "文件已导出：" + path : "导出失败：" + error, error.isEmpty());
+    });
+    QTimer::singleShot(0, m_data, &SessionDataService::list);
     QVector<core::AngleSample> samples;
     if (!PoseSampleReader::readSeries(":/fixtures/series.jsonl", samples, m_loadError))
         return;
@@ -300,6 +375,7 @@ SessionController::SessionController(AppState *s, QString d, QObject *p)
         }
     });
 }
+SessionController::~SessionController() { flushRecordings(); }
 const DemoSession *SessionController::current() const {
     for (const auto &s : m_state->sessions)
         if (s.id == m_state->sessionId)
@@ -307,19 +383,42 @@ const DemoSession *SessionController::current() const {
     return nullptr;
 }
 void SessionController::select(const QString &id) {
-    if (id == m_state->sessionId)
+    ++m_selectionRequest;
+    if (id == m_state->sessionId) {
+        if (current() && current()->archived) emit m_state->sessionChanged();
         return;
+    }
     bool found = false;
-    for (const auto &s : m_state->sessions)
+    for (const auto &s : m_state->sessions) {
         found |= s.id == id;
+        if (s.id == id && s.archived && !s.loaded) {
+            emit feedback("正在读取会话…", true);
+            m_data->load(id, m_selectionRequest);
+            return;
+        }
+    }
     if (!found) {
         emit feedback("样例会话不存在", false);
         return;
     }
+    activate(id);
+}
+void SessionController::activate(const QString &id) {
     m_timer.stop();
     m_playing = false;
     m_position = 0;
     m_state->sessionId = id;
+    m_currentFrames.clear(); m_currentPoses.clear(); m_currentFrameRows.clear();
+    if (const auto s = current()) {
+        int index = 0;
+        for (const auto &v : s->document["frames"].toArray()) {
+            const auto row = v.toObject(); m_currentFrames.insert(row["sourceFrameId"].toInteger(), row);
+            m_currentFrameRows.insert(row["sourceFrameId"].toInteger(), index++);
+        }
+        for (const auto &v : s->document["poses"].toArray()) {
+            const auto pose = v.toObject(); m_currentPoses.insert(pose["sourceFrameId"].toInteger(), pose);
+        }
+    }
     emit m_state->sessionChanged();
     emit playbackChanged(false);
     emit positionChanged(0, current()->durationMs);
@@ -394,6 +493,19 @@ void SessionController::saveDemoSessions() {
 }
 AnalysisViewData SessionController::analysis() const {
     auto s = current();
+    if (s && s->archived) {
+        const auto m = s->document["metrics"].toObject();
+        AnalysisViewData a;
+        a.simulated = false; a.valid = m["valid"].toBool();
+        a.maximum = m["maximum"].toDouble(); a.rom = m["rom"].toDouble();
+        a.speedAvailable = m["peakSpeed"].isDouble(); a.peakSpeed = m["peakSpeed"].toDouble();
+        a.symmetryAvailable = m["symmetry"].isDouble(); a.symmetryPercent = 100*m["symmetry"].toDouble();
+        a.scoreAvailable = m["qualityScore"].isDouble(); a.scorePercent = 10*m["qualityScore"].toDouble();
+        a.repetitions = m["repCount"].toInteger(); a.grade = m["grade"].toString("未评分");
+        a.ruleVersion = m["ruleVersion"].toString();
+        if (!a.valid) a.error = "当前会话没有足够的有效左膝角度";
+        return a;
+    }
     return s ? m_analysis->analyze(s->samples) : AnalysisViewData{};
 }
 bool SessionController::importAngles(const QString &path) {
@@ -449,6 +561,11 @@ bool SessionController::exportSample(const QString &path, bool csv) {
     }
     if (path.isEmpty())
         return false;
+    if (s->archived) {
+        m_data->exportFile(s->id, path, csv ? "csv" : "html");
+        emit feedback("正在导出当前会话…", true);
+        return true;
+    }
     QByteArray data;
     if (csv) {
         data = "\xEF\xBB\xBF";
@@ -506,6 +623,7 @@ void SessionController::restoreSamples() {
     emit positionChanged(m_position, current() ? current()->durationMs : 0);
 }
 void SessionController::setEmpty() {
+    ++m_selectionRequest;
     m_timer.stop();
     m_playing = false;
     m_position = 0;
@@ -515,5 +633,130 @@ void SessionController::setEmpty() {
     emit m_state->sessionChanged();
     emit playbackChanged(false);
     emit positionChanged(0, 0);
+}
+
+namespace {
+const char *archiveChannels[] = {"leftKnee", "rightKnee", "leftHip", "rightHip", "trunk", "leftElbow",
+    "rightElbow", "leftShoulder", "rightShoulder", "neck", "leftAnkle", "rightAnkle"};
+}
+void SessionController::acceptDocument(const QJsonObject &document, bool selected) {
+    const auto base = document["timeBase"].toArray();
+    const auto frames = document["frames"].toArray();
+    const double end = frames.last().toObject()["pts"].toDouble()*base[0].toDouble()/base[1].toDouble()*1000;
+    if (!std::isfinite(end) || end > std::numeric_limits<int>::max()) {
+        emit feedback("会话时长超过当前播放器支持范围", false); return;
+    }
+    DemoSession session;
+    session.id = document["id"].toString(); session.name = document["name"].toString();
+    session.date = QDateTime::fromString(document["startedAtUtc"].toString(), Qt::ISODateWithMs)
+                       .toLocalTime().toString("MM-dd HH:mm");
+    session.sourceKind = document["sourceKind"].toString(); session.synthetic = session.sourceKind == "synthetic";
+    session.archived = session.loaded = true; session.videoPath = document["videoPath"].toString();
+    session.durationMs = qMax<qint64>(1, qRound64(end)); session.document = document;
+    session.status = session.sourceLabel() + " · 已归档";
+    QHash<qint64, QJsonObject> poses;
+    for (const auto &v : document["poses"].toArray()) {
+        const auto p = v.toObject(); poses.insert(p["sourceFrameId"].toInteger(), p);
+    }
+    for (const auto &v : frames) {
+        const auto row = v.toObject();
+        const auto id = row["sourceFrameId"].toInteger();
+        const auto angles = poses.contains(id) ? poses[id]["anglesDeg"].toObject() : row["anglesDeg"].toObject();
+        core::AngleSample sample;
+        sample.t = qRound64(row["pts"].toDouble()*base[0].toDouble()/base[1].toDouble()*1000);
+        for (int i=0; i<core::kAngleCount; ++i) {
+            const auto a = angles[QLatin1String(archiveChannels[i])];
+            if (a.isDouble()) { sample.deg[i] = float(a.toDouble()); sample.valid |= 1u << i; }
+        }
+        session.samples.append(sample);
+    }
+    bool replaced = false;
+    for (auto &s : m_state->sessions) if (s.id == session.id) { s = session; replaced = true; break; }
+    if (!replaced) m_state->sessions.prepend(session);
+    emit m_state->sessionsChanged();
+    if (selected) activate(session.id);
+}
+void SessionController::importRecording(const QString &path, const QString &sourceKind,
+                                       const QJsonArray &poses, const QJsonObject &extra) {
+    QJsonObject context = extra;
+    if (!context.contains("name")) context["name"] = "导入录像 " + QDateTime::currentDateTime().toString("MM-dd HH:mm:ss");
+    if (!context.contains("startedAtUtc")) context["startedAtUtc"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+    context["sourceKind"] = sourceKind;
+    m_data->importRecording(path, poses, context, ++m_selectionRequest);
+    emit feedback("正在归档录像…", true);
+}
+void SessionController::beginRecording(const QString &id, const QString &sourceKind, const QJsonObject &context) {
+    auto buffer = std::make_shared<RecordingBuffer>();
+    buffer->sourceKind = sourceKind; buffer->context = context;
+    buffer->context["archiveOrigin"] = "application-recording";
+    buffer->context["startedAtUtc"] = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
+    m_recordings.insert(id, buffer);
+}
+void SessionController::archivePose(const core::PoseResult &pose, const QString &captureSession) {
+    if (m_recordings.isEmpty()) return;
+    const auto archived = motion::archiveFullPose<core::JointAngle>(pose, captureSession);
+    for (auto buffer : m_recordings) {
+        if (buffer->poses.size() >= 15000) {
+            if (!buffer->overflow) emit feedback("姿态归档达到15000帧上限，后续骨架将留空；视频继续保存。", false);
+            buffer->overflow = true; buffer->context["poseArchiveTruncated"] = true;
+        } else buffer->poses.append(archived);
+    }
+}
+void SessionController::finishRecording(const QString &id, const QString &path) {
+    if (path.isEmpty()) { m_recordings.remove(id); return; }
+    auto buffer = m_recordings.value(id);
+    if (!buffer) {
+        importRecording(path); return;
+    }
+    buffer->path = path;
+    // The pipeline already rejects results older than 500ms. Give its final in-flight
+    // frame time to return; exact recorded-frame filtering happens on the storage thread.
+    QTimer::singleShot(600, this, [this, id] { submitRecording(id); });
+}
+void SessionController::submitRecording(const QString &id) {
+    const auto buffer = m_recordings.take(id);
+    if (!buffer || buffer->path.isEmpty()) return;
+    importRecording(buffer->path, buffer->sourceKind, buffer->poses, buffer->context);
+}
+void SessionController::flushRecordings() {
+    const auto ids = m_recordings.keys();
+    for (const auto &id : ids) if (!m_recordings[id]->path.isEmpty()) submitRecording(id);
+    m_data->drain();
+}
+bool SessionController::exportReport(const QString &path, const QString &format) {
+    const auto session = current();
+    if (!session || path.isEmpty()) return false;
+    if (format == "html") return exportSample(path, false);
+    if (!session->archived || format != "markdown" || m_failExport) {
+        emit feedback("当前会话或格式不支持此导出", false); return false;
+    }
+    m_data->exportFile(session->id, path, format);
+    return true;
+}
+QJsonObject SessionController::anglesForFrame(qint64 frame, qint64 captureMs) const {
+    if (!m_currentFrames.contains(frame) || m_currentFrames[frame]["timestampMs"].toInteger(-1) != captureMs) return {};
+    if (m_currentPoses.contains(frame)) return m_currentPoses[frame]["anglesDeg"].toObject();
+    return m_currentFrames[frame]["anglesDeg"].toObject();
+}
+core::PoseResult SessionController::poseForFrame(qint64 frame, qint64 captureMs) const {
+    core::PoseResult result;
+    if (!m_currentFrames.contains(frame) || !m_currentPoses.contains(frame) ||
+        m_currentFrames[frame]["timestampMs"].toInteger(-1) != captureMs ||
+        frame > std::numeric_limits<int>::max()) return result;
+    const auto p = m_currentPoses[frame];
+    if (p["timestampMs"].toInteger(-1) != captureMs || !p["detected"].toBool()) return result;
+    result.detected = true; result.frameId = int(frame); result.timestampMs = captureMs;
+    result.modelName = p["modelName"].toString(); result.keypointCount = p["keypointPreset"].toInt();
+    const auto points = p["keypoints"].toArray(); result.keypoints.clear();
+    for (const auto &v : points) {
+        const auto k = v.toObject();
+        result.keypoints.append({float(k["x"].toDouble()), float(k["y"].toDouble()),
+                                 float(k["confidence"].toDouble()), k["valid"].toBool()});
+    }
+    const auto angles = p["anglesDeg"].toObject();
+    for (int i=0; i<core::kAngleCount; ++i)
+        if (angles[QLatin1String(archiveChannels[i])].isDouble())
+            result.setAngle(static_cast<core::JointAngle>(i), float(angles[QLatin1String(archiveChannels[i])].toDouble()));
+    return result;
 }
 } // namespace ui

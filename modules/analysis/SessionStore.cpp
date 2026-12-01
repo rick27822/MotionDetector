@@ -97,7 +97,9 @@ StoreResult SessionStore::validate(const QJsonObject& d) {
         if(!integer(f["sourceFrameId"]) || !integer(f["timestampMs"]) || !integer(f["pts"]) ||
            !angleObject(f["anglesDeg"])) return bad("帧身份、时间、PTS或角度无效");
         const auto id=f["sourceFrameId"].toInteger(),ms=f["timestampMs"].toInteger(),pts=f["pts"].toInteger();
-        if(id<=lastId || ms<=lastMs || pts<=lastPts) return bad("帧号、毫秒和PTS必须严格递增");
+        // Millisecond rounding can give distinct encoded frames the same capture ms.
+        // Frame IDs and PTS remain strict; never rewrite the original capture clock.
+        if(id<=lastId || ms<lastMs || pts<=lastPts) return bad("帧号和PTS必须严格递增，采集毫秒不能倒退");
         identity.insert(id,ms); lastId=id; lastMs=ms; lastPts=pts;
     }
     QSet<qint64> seen;

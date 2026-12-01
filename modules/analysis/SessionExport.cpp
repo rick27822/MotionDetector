@@ -85,6 +85,8 @@ StoreResult SessionStore::exportReport(const QString& id,const QString& path,con
             "<h1>"+d["name"].toString().toHtmlEscaped()+"</h1><p>会话："+id.toHtmlEscaped()+
             "；来源："+d["sourceKind"].toString().toHtmlEscaped()+"；规则："+m["ruleVersion"].toString().toHtmlEscaped()+"</p>"
             "<p>本报告描述输入数据。工程评分未经过真人标注验证，来源为synthetic或external-unverified时不能作为真人识别验收证据。</p><table>";
+        if(m["ambiguousTimeFrames"].toInt()>0)
+            content+="<caption>同一采集毫秒内的帧组按缺失处理，避免虚假角速度或计次；原始帧保留于CSV。</caption>";
         for(const auto& row:QList<QPair<QString,QString>>{{"完整次数",QString::number(m["repCount"].toInt())},
             {"最大左膝角",metric(m,"maximum","°")},{"左膝ROM",metric(m,"rom","°")},
             {"峰值角速度",metric(m,"peakSpeed","°/s")},{"双膝ROM对称性（0–1）",metric(m,"symmetry")},
@@ -98,6 +100,8 @@ StoreResult SessionStore::exportReport(const QString& id,const QString& path,con
             "\n\n峰值角速度："+metric(m,"peakSpeed","°/s")+"\n\n质量分："+metric(m,"qualityScore")+
             "\n\n等级："+m["grade"].toString().toHtmlEscaped()+"\n\n规则版本："+m["ruleVersion"].toString().toHtmlEscaped()+
             "\n\n工程评分未经真人标注验证；完整图表见HTML报告。\n";
+        if(m["ambiguousTimeFrames"].toInt()>0)
+            content+="\n同一采集毫秒内的帧组按缺失处理；原始帧保留于CSV。\n";
     }
     return writeFile(path,content.toUtf8(),d,directory_);
 }

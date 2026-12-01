@@ -13,10 +13,12 @@ ChartView::ChartView(QWidget *p) : QWidget(p) {
 }
 void ChartView::setSamples(const QVector<core::AngleSample> &s) {
     m_samples = s;
+    m_highlightedIndex = -1;
     update();
 }
-void ChartView::setPosition(qint64 t) {
+void ChartView::setPosition(qint64 t, int sampleIndex) {
     m_position = t;
+    m_highlightedIndex = sampleIndex >= 0 && sampleIndex < m_samples.size() ? sampleIndex : -1;
     update();
 }
 void ChartView::setSecondChannel(core::JointAngle c) {
@@ -85,8 +87,13 @@ void ChartView::paintEvent(QPaintEvent *) {
     qint64 clamped = qBound<qint64>(qint64(0), m_position, end);
     p.setPen(QPen(QColor("#8E550B"), 1, Qt::DashLine));
     p.drawLine(QPointF(x(clamped), r.top()), QPointF(x(clamped), r.bottom()));
-    auto it = std::lower_bound(m_samples.begin(), m_samples.end(), clamped,
-                               [](const auto &s, qint64 t) { return s.t < t; });
+    auto it = std::upper_bound(m_samples.begin(), m_samples.end(), clamped,
+                               [](qint64 t, const auto &s) { return t < s.t; });
+    if (it != m_samples.begin()) --it;
+    else it = m_samples.end();
+    // Several encoded frames can round to the same UI millisecond. The decoder's
+    // source-frame identity, not a rounded-time search, selects the actual marker.
+    if (m_highlightedIndex >= 0) it = m_samples.begin() + m_highlightedIndex;
     if (it != m_samples.end() && it->hasAngle(core::JointAngle::LeftKnee)) {
         QPointF pt(x(it->t), y(it->angle(core::JointAngle::LeftKnee)));
         p.setPen(QPen(Qt::white, 1.4));

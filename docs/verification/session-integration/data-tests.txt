@@ -1,0 +1,19 @@
+Test project /Users/cherry/Desktop/project/motionDetecter/build-session-data
+    Start 1: analysis_mock_contract
+1/7 Test #1: analysis_mock_contract ...........   Passed    0.00 sec
+    Start 2: offline_analysis
+2/7 Test #2: offline_analysis .................   Passed    0.00 sec
+    Start 3: camera_time_contract
+3/7 Test #3: camera_time_contract .............   Passed    0.00 sec
+    Start 4: offline_quality_rules
+4/7 Test #4: offline_quality_rules ............   Passed    0.00 sec
+    Start 5: realtime_action_hints
+5/7 Test #5: realtime_action_hints ............   Passed    0.00 sec
+    Start 6: config_persistence
+6/7 Test #6: config_persistence ...............   Passed    0.09 sec
+    Start 7: session_storage_and_reports
+7/7 Test #7: session_storage_and_reports ......   Passed    0.50 sec
+
+100% tests passed out of 7
+
+Total Test time (real) =   0.62 sec

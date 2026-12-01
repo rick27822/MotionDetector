@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.21)
-project(motiondetecter VERSION 0.3.0 LANGUAGES CXX)
+project(motiondetecter VERSION 0.4.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network)
+find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network Sql)
 qt_standard_project_setup()
 # Layouts are built in C++ to share the same widgets and support deterministic UI tests.
 set(CMAKE_AUTOUIC OFF)
@@ -18,6 +18,12 @@ add_subdirectory("${POSELAB_CAMERA_NATIVE_DIR}" camera_native)
 add_library(motion_offline STATIC modules/ui/adapters/OfflineAnalysisAdapter.cpp)
 target_include_directories(motion_offline PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(motion_offline PUBLIC Qt6::Core Qt6::Gui)
+add_library(motion_data STATIC
+    ../modules/analysis/ConfigStore.cpp ../modules/analysis/SessionStore.cpp
+    ../modules/analysis/SessionAnalysis.cpp ../modules/analysis/SessionExport.cpp)
+# Compile the upstream types privately; never inject its core/types.h into UI consumers.
+target_include_directories(motion_data PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
+target_link_libraries(motion_data PUBLIC Qt6::Core Qt6::Sql)
 add_library(motion_ui STATIC
     core/types.cpp core/types.h
     core/Mat.h core/SyntheticBody.cpp core/SyntheticBody.h
@@ -35,6 +41,7 @@ add_library(motion_ui STATIC
     modules/ui/adapters/PoseSampleReader.cpp modules/ui/adapters/PoseSampleReader.h
     modules/ui/adapters/CameraStream.cpp modules/ui/adapters/CameraStream.h
     modules/ui/adapters/RecordingPlayer.cpp modules/ui/adapters/RecordingPlayer.h
+    modules/ui/adapters/SessionDataService.cpp modules/ui/adapters/SessionDataService.h
     modules/ui/controllers/RealtimeController.cpp modules/ui/controllers/RealtimeController.h
     modules/ui/controllers/PosePipeline.cpp modules/ui/controllers/PosePipeline.h
     modules/ui/adapters/PoseReplay.cpp modules/ui/adapters/PoseReplay.h
@@ -49,7 +56,7 @@ add_library(motion_ui STATIC
     mainwindow.cpp mainwindow.h
     modules/ui/resources/ui.qrc)
 target_include_directories(motion_ui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(motion_ui PUBLIC motion_offline PoseLabCamera Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
+target_link_libraries(motion_ui PUBLIC motion_offline motion_data PoseLabCamera Qt6::Core Qt6::Gui Qt6::Widgets Qt6::Network)
 qt_add_executable(motiondetecter MACOSX_BUNDLE WIN32 main.cpp)
 target_link_libraries(motiondetecter PRIVATE motion_ui)
 set_target_properties(motiondetecter PROPERTIES MACOSX_BUNDLE_BUNDLE_NAME motionDetecter
@@ -67,5 +74,10 @@ if(BUILD_TESTING)
     target_link_libraries(ui_tests PRIVATE motion_ui Qt6::Test)
     add_test(NAME ui_contracts COMMAND ui_tests)
     set_tests_properties(ui_contracts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    qt_add_executable(session_ui_tests tests/session_ui_tests.cpp)
+    target_link_libraries(session_ui_tests PRIVATE motion_ui Qt6::Test)
+    target_compile_definitions(session_ui_tests PRIVATE MOTION_REPO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")
+    add_test(NAME archived_sessions COMMAND session_ui_tests)
+    set_tests_properties(archived_sessions PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endif()
 install(TARGETS motiondetecter BUNDLE DESTINATION . RUNTIME DESTINATION bin)

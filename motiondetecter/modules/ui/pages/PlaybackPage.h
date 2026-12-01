@@ -32,6 +32,7 @@ class PlaybackPage : public QWidget {
     QWidget *m_curve;
     QLabel *m_note;
     bool m_real = false;
+    QString m_openedId;
     void returnToSamples();
     void rebuild();
     void refresh();

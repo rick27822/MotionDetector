@@ -3,8 +3,11 @@
 #include "contracts/IAnalysisProvider.h"
 #include <QElapsedTimer>
 #include <QTimer>
+#include <QJsonArray>
+#include <QHash>
 #include <memory>
 namespace ui {
+class SessionDataService;
 class SettingsController : public QObject {
     Q_OBJECT
   public:
@@ -75,6 +78,7 @@ class SessionController : public QObject {
     Q_OBJECT
   public:
     SessionController(AppState *, QString directory, QObject *parent = nullptr);
+    ~SessionController() override;
     void select(const QString &id);
     void togglePlayback();
     void seek(qint64 t);
@@ -85,6 +89,18 @@ class SessionController : public QObject {
     }
     bool exportSample(const QString &path, bool csv);
     bool importAngles(const QString &path);
+    void importRecording(const QString &path, const QString &sourceKind = "external-unverified",
+                         const QJsonArray &poses = {}, const QJsonObject &context = {});
+    void beginRecording(const QString &id, const QString &sourceKind, const QJsonObject &context);
+    void archivePose(const core::PoseResult &, const QString &captureSession);
+    void finishRecording(const QString &id, const QString &path);
+    void flushRecordings();
+    bool settlingRecordings() const { return !m_recordings.isEmpty(); }
+    bool exportReport(const QString &path, const QString &format);
+    core::PoseResult poseForFrame(qint64 frame, qint64 captureMs) const;
+    QJsonObject anglesForFrame(qint64 frame, qint64 captureMs) const;
+    int recordingFrameIndex(qint64 frame) const { return m_currentFrameRows.value(frame, -1); }
+    bool historyReady() const { return m_historyReady; }
     const DemoSession *current() const;
     AnalysisViewData analysis() const;
     qint64 position() const {
@@ -103,6 +119,21 @@ class SessionController : public QObject {
     void restoreSamples();
 
   private:
+    void acceptDocument(const QJsonObject &, bool activate);
+    void activate(const QString &id);
+    void submitRecording(const QString &id);
+    struct RecordingBuffer {
+        QString path, sourceKind;
+        QJsonObject context;
+        QJsonArray poses;
+        bool overflow = false;
+    };
+    SessionDataService *m_data;
+    quint64 m_selectionRequest = 0;
+    bool m_historyReady = false;
+    QHash<qint64, QJsonObject> m_currentPoses, m_currentFrames;
+    QHash<qint64, int> m_currentFrameRows;
+    QHash<QString, std::shared_ptr<RecordingBuffer>> m_recordings;
     void saveDemoSessions();
     QVector<DemoSession> m_seed;
     AppState *m_state;
@@ -114,6 +145,8 @@ class SessionController : public QObject {
     bool m_playing = false, m_failExport = false;
     double m_rate = 1.;
   signals:
+    void archiveImported(const QString &id);
+    void exportFinished(const QString &path, bool success);
     void positionChanged(qint64, qint64);
     void playbackChanged(bool);
     void feedback(const QString &, bool);

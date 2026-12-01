@@ -1,0 +1,256 @@
+#include "mainwindow.h"
+#include "modules/ui/adapters/SessionDataService.h"
+#include "modules/ui/pages/PlaybackPage.h"
+#include "modules/ui/pages/RealtimePage.h"
+#include "modules/ui/widgets/VideoView.h"
+#include "modules/ui/theme/Theme.h"
+#include "../../modules/analysis/FullPoseAdapter.h"
+#include <QComboBox>
+#include <QFile>
+#include <QJsonDocument>
+#include <QLabel>
+#include <QPushButton>
+#include <QSignalSpy>
+#include <QSlider>
+#include <QTemporaryDir>
+#include <QtTest>
+using namespace ui;
+class SessionUiTests : public QObject {
+    Q_OBJECT
+    static QString fixture() {
+        return QString::fromUtf8(MOTION_REPO_DIR) +
+            "/modules/camera/examples/recording-handoff/352eac2979ed4bb4a7462b2ab006ec16/recording.json";
+    }
+    static QByteArray read(const QString &path) {
+        QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+    static QJsonObject pose(qint64 id, qint64 ms, bool detected = true) {
+        auto p = VideoView::referencePose(); p.frameId = int(id); p.timestampMs = ms;
+        p.modelName = "synthetic-test"; p.detected = detected;
+        return motion::archiveFullPose<core::JointAngle>(p, "c0316a22b2d04bc395aebed227447b16");
+    }
+private slots:
+    void initTestCase() { applyTheme(*qApp); }
+    void realRecordingFormatArchiveRestartAndExports() {
+        QTemporaryDir directory;
+        {
+            AppState state; SessionController controller(&state, directory.path());
+            QSignalSpy imported(&controller, &SessionController::archiveImported);
+            QSignalSpy exported(&controller, &SessionController::exportFinished);
+            controller.importRecording(fixture(), "synthetic");
+            QTRY_COMPARE_WITH_TIMEOUT(imported.size(), 1, 10000);
+            const auto s = controller.current(); QVERIFY(s && s->archived);
+            QCOMPARE(s->sourceKind, QString("synthetic")); QCOMPARE(s->samples.size(), 96);
+            QCOMPARE(s->samples.first().t, qint64(0)); QCOMPARE(s->samples[24].t, qint64(937));
+            QVERIFY(!s->samples[47].hasAngle(core::JointAngle::LeftKnee));
+            QCOMPARE(s->document["frames"].toArray()[0].toObject()["timestampMs"].toInt(), 63);
+            QVERIFY(s->document["metrics"].toObject()["ambiguousTimeFrames"].toInt() > 0);
+            QVERIFY(controller.analysis().valid); QVERIFY(!controller.analysis().scoreAvailable);
+            QVERIFY(controller.exportSample(directory.filePath("angles.csv"), true));
+            QTRY_COMPARE_WITH_TIMEOUT(exported.size(), 1, 5000); QVERIFY(exported.last()[1].toBool());
+            QCOMPARE(read(directory.filePath("angles.csv")).count('\n'), 97);
+            QVERIFY(read(directory.filePath("angles.csv")).contains("synthetic"));
+            QVERIFY(controller.exportSample(directory.filePath("report.html"), false));
+            QVERIFY(controller.exportReport(directory.filePath("report.md"), "markdown"));
+            QTRY_COMPARE_WITH_TIMEOUT(exported.size(), 3, 5000);
+            QVERIFY(exported[1][1].toBool()); QVERIFY(exported[2][1].toBool());
+            QVERIFY(read(directory.filePath("report.html")).contains("<svg"));
+            QVERIFY(QString::fromUtf8(read(directory.filePath("report.md"))).contains("未评分"));
+            QVERIFY(controller.exportSample(directory.filePath("sessions.sqlite"), true));
+            QTRY_COMPARE_WITH_TIMEOUT(exported.size(), 4, 5000); QVERIFY(!exported.last()[1].toBool());
+        }
+        AppState restarted; SessionController controller(&restarted, directory.path());
+        QTRY_VERIFY_WITH_TIMEOUT(controller.historyReady(), 5000);
+        QTRY_VERIFY_WITH_TIMEOUT(controller.current() && controller.current()->archived, 5000);
+        QCOMPARE(controller.current()->samples.size(), 96);
+        QCOMPARE(controller.current()->sourceKind, QString("synthetic"));
+        // A failing import leaves the restored session selected.
+        const auto id = restarted.sessionId;
+        QSignalSpy feedback(&controller, &SessionController::feedback);
+        controller.importRecording(directory.filePath("missing/recording.json"));
+        QTRY_VERIFY_WITH_TIMEOUT(!feedback.isEmpty() && !feedback.last()[1].toBool(), 5000);
+        QCOMPARE(restarted.sessionId, id);
+    }
+    void fullPoseMatchingNoHumanAndReimportPreservation() {
+        QTemporaryDir directory;
+        QString id;
+        {
+            AppState state; SessionController c(&state, directory.path());
+            QSignalSpy imported(&c, &SessionController::archiveImported);
+            auto wrong = pose(25, 1000); wrong["sourceSessionId"] = "other-source";
+            auto wrongTime = pose(26, 1048);
+            c.importRecording(fixture(), "synthetic", {pose(25, 1000), pose(26, 1047, false), wrong, wrongTime});
+            QTRY_COMPARE_WITH_TIMEOUT(imported.size(), 1, 5000);
+            id = state.sessionId;
+            QCOMPARE(c.current()->document["poses"].toArray().size(), 2);
+            QVERIFY(c.poseForFrame(25, 1000).detected);
+            QCOMPARE(c.poseForFrame(25, 1000).keypoints.size(), 33);
+            QVERIFY(!c.poseForFrame(25, 1001).detected);
+            QVERIFY(!c.poseForFrame(27, 1094).detected);
+            QVERIFY(!c.poseForFrame(26, 1047).detected);
+            QVERIFY(!c.anglesForFrame(26, 1047)["leftKnee"].isDouble());
+            QVERIFY(!c.current()->samples[25].hasAngle(core::JointAngle::LeftKnee));
+            c.importRecording(fixture());
+            QTRY_COMPARE_WITH_TIMEOUT(imported.size(), 2, 5000);
+            QCOMPARE(c.current()->document["poses"].toArray().size(), 2);
+            QCOMPARE(c.current()->sourceKind, QString("synthetic"));
+        }
+        AppState state; SessionController c(&state, directory.path());
+        QTRY_VERIFY_WITH_TIMEOUT(c.current() && c.current()->archived, 5000);
+        QCOMPARE(state.sessionId, id);
+        QVERIFY(c.poseForFrame(25, 1000).detected);
+        QVERIFY(!c.poseForFrame(26, 1047).detected);
+    }
+    void recordingFinalResultGraceAndSelectionIsolation() {
+        QTemporaryDir directory;
+        AppState state; SessionController c(&state, directory.path());
+        QTRY_VERIFY(c.historyReady());
+        QSignalSpy imported(&c, &SessionController::archiveImported);
+        c.beginRecording("recording", "synthetic", {{"name", "late-result-test"}});
+        c.finishRecording("recording", fixture());
+        auto p = VideoView::referencePose(); p.frameId = 25; p.timestampMs = 1000;
+        c.archivePose(p, "c0316a22b2d04bc395aebed227447b16");
+        QTRY_COMPARE_WITH_TIMEOUT(imported.size(), 1, 5000);
+        QCOMPARE(c.current()->document["poses"].toArray().size(), 1);
+        c.select("sample-042");
+        c.select(imported.first()[0].toString());
+        QCOMPARE(c.current()->document["poses"].toArray().size(), 1);
+        // A queued import must not override a later explicit user selection.
+        c.importRecording(fixture()); c.select("sample-041");
+        QTRY_COMPARE_WITH_TIMEOUT(imported.size(), 2, 5000);
+        QCOMPARE(state.sessionId, QString("sample-041"));
+    }
+    void configMigrationAndPreservingNewEnvelope() {
+        QTemporaryDir directory;
+        UiConfig original; original.storagePath = directory.filePath("视频");
+        original.confidence = .73f; original.smoothing = .42f;
+        original.networkProtocol = "RTSP"; original.adaptiveQuality = false;
+        QFile legacy(directory.filePath("ui-config.json")); QVERIFY(legacy.open(QFile::WriteOnly));
+        const auto bytes = QJsonDocument(original.toJson()).toJson(); legacy.write(bytes); legacy.close();
+        {
+            AppState state; SettingsController settings(&state, directory.path());
+            QVERIFY2(settings.error().isEmpty(), qPrintable(settings.error()));
+            QCOMPARE(state.config.toJson(), original.toJson());
+            auto document = QJsonDocument::fromJson(read(settings.configFile())).object();
+            QCOMPARE(document["pose"].toObject()["model"].toString(), QString("YOLOv8Pose"));
+            QVERIFY(!document["pose"].toObject()["useGpu"].toBool());
+            document["futureField"] = QJsonObject{{"value", 7}};
+            QFile file(settings.configFile()); QVERIFY(file.open(QFile::WriteOnly));
+            file.write(QJsonDocument(document).toJson()); file.close();
+            auto changed = state.config; changed.fps = 60; QVERIFY(settings.apply(changed));
+            QVERIFY(QJsonDocument::fromJson(read(settings.configFile())).object().contains("futureField"));
+        }
+        AppState state; SettingsController settings(&state, directory.path());
+        QVERIFY2(settings.error().isEmpty(), qPrintable(settings.error()));
+        QCOMPARE(state.config.fps, 60); QCOMPARE(state.config.smoothing, original.smoothing);
+        QCOMPARE(read(legacy.fileName()), bytes);
+        QFile damaged(settings.configFile()); QVERIFY(damaged.open(QFile::WriteOnly)); damaged.write("{broken"); damaged.close();
+        auto change = state.config; change.fps = 30; QVERIFY(!settings.apply(change));
+        QCOMPARE(state.config.fps, 60); QCOMPARE(read(settings.configFile()), QByteArray("{broken"));
+    }
+    void corruptedDatabaseReportsError() {
+        QTemporaryDir directory;
+        QFile broken(directory.filePath("sessions.sqlite")); QVERIFY(broken.open(QFile::WriteOnly));
+        broken.write("not sqlite"); broken.close();
+        AppState state; SessionController c(&state, directory.path());
+        QTRY_VERIFY_WITH_TIMEOUT(c.historyReady(), 5000);
+        QVERIFY(!c.loadError().isEmpty());
+        QCOMPARE(read(broken.fileName()), QByteArray("not sqlite"));
+    }
+    void playbackCurveSeekMatchesVideoAndClearsMissingSkeleton() {
+        if (!qEnvironmentVariableIsSet("POSELAB_CAMERA_DIR")) QSKIP("Requires indexed video runtime");
+        QTemporaryDir directory; MainWindow w(directory.path()); w.show();
+        auto c = w.sessions(); QSignalSpy imported(c, &SessionController::archiveImported);
+        c->importRecording(fixture(), "synthetic", {pose(25, 1000), pose(26, 1047, false)});
+        QTRY_COMPARE_WITH_TIMEOUT(imported.size(), 1, 5000);
+        auto page = w.findChild<PlaybackPage *>(); w.navigate(PageId::Playback);
+        auto player = page->findChild<RecordingPlayer *>();
+        QSignalSpy decoded(player, &RecordingPlayer::frameReady);
+        QTRY_VERIFY_WITH_TIMEOUT(!decoded.isEmpty(), 10000);
+        page->chart->seekRequested(937);
+        QTRY_COMPARE_WITH_TIMEOUT(decoded.last()[2].toLongLong(), qint64(25), 5000);
+        QCOMPARE(page->chart->position(), qint64(937));
+        QVERIFY(c->poseForFrame(25, 1000).detected);
+        QVERIFY(page->video->pose().detected);
+        QCOMPARE(page->video->pose().frameId, 25);
+        page->chart->seekRequested(950);
+        QTRY_COMPARE_WITH_TIMEOUT(decoded.last()[1].toInt(), 950, 5000);
+        QCOMPARE(decoded.last()[2].toLongLong(), qint64(25));
+        QCOMPARE(page->chart->highlightedSampleIndex(), 24);
+        page->chart->seekRequested(625);
+        QTRY_COMPARE_WITH_TIMEOUT(decoded.last()[1].toInt(), 625, 5000);
+        QCOMPARE(decoded.last()[2].toLongLong(), qint64(2));
+        QCOMPARE(page->chart->highlightedSampleIndex(), 1);
+        page->chart->seekRequested(984);
+        QTRY_COMPARE_WITH_TIMEOUT(decoded.last()[2].toLongLong(), qint64(26), 5000);
+        QVERIFY(!c->poseForFrame(26, 1047).detected);
+        QVERIFY(!page->video->pose().detected);
+        QCOMPARE(page->chart->position(), qint64(984));
+        auto play = page->findChild<QPushButton *>("playPause"); play->click();
+        QTRY_VERIFY_WITH_TIMEOUT(player->playing(), 1000);
+        QTest::qWait(150); play->click(); QVERIFY(!player->playing());
+        page->findChild<QComboBox *>("playbackRate")->setCurrentIndex(3);
+        const auto at = page->chart->position(); QTest::qWait(120); QCOMPARE(page->chart->position(), at);
+        w.navigate(PageId::Analysis);
+        QVERIFY(w.findChild<QLabel *>("analysisScoreNote")->text().contains("尚未启用"));
+        const auto evidence = qEnvironmentVariable("POSELAB_EVIDENCE_DIR");
+        if (!evidence.isEmpty()) {
+            QDir().mkpath(evidence);
+            w.findChild<QLabel *>("feedbackToast")->hide();
+            w.grab().save(evidence + "/archived-analysis.png");
+            w.navigate(PageId::Playback);
+            page->chart->seekRequested(937);
+            QTRY_COMPARE_WITH_TIMEOUT(decoded.last()[2].toLongLong(), qint64(25), 5000);
+            w.grab().save(evidence + "/archived-playback.png");
+        }
+        w.close();
+    }
+    void liveRecordingAutomaticallyArchivesAndRestoresPose() {
+        if (!qEnvironmentVariableIsSet("POSELAB_CAMERA_DIR")) QSKIP("Requires camera runtime");
+        QTemporaryDir directory;
+        QString id;
+        {
+            MainWindow w(directory.path()); w.show();
+            auto page = w.findChild<RealtimePage *>();
+            auto source = page->findChild<QComboBox *>("poseSampleSource");
+            source->setCurrentIndex(source->findData(-4));
+            QTRY_COMPARE_WITH_TIMEOUT(page->camera->deviceInfo().state, camera::ConnectionState::Streaming, 10000);
+            w.findChild<QPushButton *>("startSyntheticPose")->click();
+            QTRY_VERIFY_WITH_TIMEOUT(w.posePipeline()->ready(), 5000);
+            QTRY_VERIFY_WITH_TIMEOUT(w.realtime()->pose().detected, 5000);
+            QSignalSpy imported(w.sessions(), &SessionController::archiveImported);
+            QJsonObject recording;
+            connect(page->camera, &CameraStream::recordingChanged, &w, [&](const QJsonObject &event) { recording = event; });
+            QVERIFY(page->camera->startRecording(directory.filePath("videos")));
+            QTRY_COMPARE_WITH_TIMEOUT(recording["state"].toString(), QString("started"), 5000);
+            QVERIFY(w.state()->captureRecording);
+            auto changed = w.state()->config; changed.confidence = .71f;
+            QVERIFY(!w.settings()->apply(changed));
+            QTest::qWait(1200);
+            page->camera->stopRecording();
+            QTRY_COMPARE_WITH_TIMEOUT(recording["state"].toString(), QString("finished"), 10000);
+            QTRY_COMPARE_WITH_TIMEOUT(imported.size(), 1, 10000);
+            const auto session = w.sessions()->current(); QVERIFY(session && session->archived);
+            id = session->id;
+            QCOMPARE(session->sourceKind, QString("synthetic"));
+            QVERIFY(!session->document["poses"].toArray().isEmpty());
+            QVERIFY(session->document["poses"].toArray().size() <= session->document["frames"].toArray().size());
+            const auto p = session->document["poses"].toArray().first().toObject();
+            QCOMPARE(p["keypoints"].toArray().size(), 33);
+            // Closing during a second recording waits for encoder finalization and
+            // drains queued storage, so a fresh process can recover that new clip.
+            QVERIFY(page->camera->startRecording(directory.filePath("videos")));
+            QTRY_COMPARE_WITH_TIMEOUT(recording["state"].toString(), QString("started"), 5000);
+            id = recording["recordingId"].toString();
+            QSignalSpy secondClipPoses(w.posePipeline(), &PosePipeline::resultReady);
+            QTRY_VERIFY_WITH_TIMEOUT(secondClipPoses.size() >= 3, 5000);
+            w.close();
+        }
+        MainWindow restarted(directory.path());
+        QTRY_VERIFY_WITH_TIMEOUT(restarted.sessions()->current() && restarted.sessions()->current()->archived, 5000);
+        QCOMPARE(restarted.state()->sessionId, id);
+        QVERIFY(!restarted.sessions()->current()->document["poses"].toArray().isEmpty());
+    }
+};
+QTEST_MAIN(SessionUiTests)
+#include "session_ui_tests.moc"

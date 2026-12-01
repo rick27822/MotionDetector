@@ -12,6 +12,8 @@
 
 recording.json schemaVersion=1，含recordingId、sessionId、frames、timeBase=[1,90000]、video=video.mp4、frameIndex=frames.jsonl、codec及endReason等。frames.jsonl每行含sourceFrameId、timestampMs（采集会话相对毫秒）、pts（录像时间轴）、可空sourceMediaSeconds、anglesDeg。没有角度时anglesDeg为空。
 
+2026-12-01集成修订：真实上游样例包含不同源帧落在同一个采集毫秒的情况。源帧号与PTS仍严格递增，timestampMs允许相等、禁止倒退；不改写任何原始时间戳。完整姿态仍须逐帧精确匹配。分析时同毫秒帧组整体按缺失处理，保留于录像、归档、曲线与CSV，并在metrics记录ambiguousTimeFrames和analysisTimePolicy；既有AnalysisEngine仍只接收严格递增时间，算法阈值不变。
+
 采集sessionId与录像recordingId不同。同一次采集可以录制多段。不能把timestampMs重写为PTS，也不能把录像第一帧强行当采集时间0。
 
 ## 归档会话JSON

@@ -7,7 +7,8 @@ class ChartView : public QWidget {
   public:
     explicit ChartView(QWidget *parent = nullptr);
     void setSamples(const QVector<core::AngleSample> &samples);
-    void setPosition(qint64 position);
+    void setPosition(qint64 position, int sampleIndex = -1);
+    int highlightedSampleIndex() const { return m_highlightedIndex; }
     void setSecondChannel(core::JointAngle channel);
     qint64 position() const {
         return m_position;
@@ -20,6 +21,7 @@ class ChartView : public QWidget {
   private:
     QVector<core::AngleSample> m_samples;
     qint64 m_position = 0;
+    int m_highlightedIndex = -1;
     core::JointAngle m_second = core::JointAngle::RightKnee;
     QRectF plotRect() const;
   signals:

@@ -1,0 +1,13 @@
+********* Start testing of SessionUiTests *********
+Config: Using QtTest library 6.11.0, Qt 6.11.0 (arm64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 17.0.0 (clang-1700.6.4.2)), macos 15.5.0
+PASS   : SessionUiTests::initTestCase()
+PASS   : SessionUiTests::realRecordingFormatArchiveRestartAndExports()
+PASS   : SessionUiTests::fullPoseMatchingNoHumanAndReimportPreservation()
+PASS   : SessionUiTests::recordingFinalResultGraceAndSelectionIsolation()
+PASS   : SessionUiTests::configMigrationAndPreservingNewEnvelope()
+PASS   : SessionUiTests::corruptedDatabaseReportsError()
+PASS   : SessionUiTests::playbackCurveSeekMatchesVideoAndClearsMissingSkeleton()
+PASS   : SessionUiTests::liveRecordingAutomaticallyArchivesAndRestoresPose()
+PASS   : SessionUiTests::cleanupTestCase()
+Totals: 9 passed, 0 failed, 0 skipped, 0 blacklisted, 10291ms
+********* Finished testing of SessionUiTests *********

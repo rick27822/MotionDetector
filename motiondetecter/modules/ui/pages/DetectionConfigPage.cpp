@@ -164,7 +164,7 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
     });
     connect(s, &AppState::configChanged, this, [this] { load(m_state->config); });
     connect(s, &AppState::detectionChanged, this,
-            [this] { m_save->setEnabled(!m_state->recording); });
+            [this] { m_save->setEnabled(!m_state->recording && !m_state->captureRecording); });
     load(s->config);
 }
 UiConfig DetectionConfigPage::draft() const {

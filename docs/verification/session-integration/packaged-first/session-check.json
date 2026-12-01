@@ -1,0 +1,36 @@
+{
+    "configFile": "/Users/cherry/Desktop/project/motionDetecter/output/session-acceptance/app-config.json",
+    "frames": 96,
+    "id": "352eac2979ed4bb4a7462b2ab006ec16",
+    "liveCameraVerified": false,
+    "metrics": {
+        "ambiguousTimeFrames": 16,
+        "analysisTimePolicy": "capture-ms; repeated-ms groups treated as missing",
+        "cycles": [
+            {
+                "endMs": 3797,
+                "maxKneeDeg": 161.7,
+                "minKneeDeg": 90,
+                "romDeg": 71.69999999999999,
+                "startMs": 2219
+            }
+        ],
+        "engineeringRuleEnabled": false,
+        "grade": "未评分",
+        "maximum": 169.7,
+        "minimum": 90,
+        "peakSpeed": 243.74999999999946,
+        "qualityScore": null,
+        "repCount": 1,
+        "rom": 79.69999999999999,
+        "ruleVersion": "M1-metrics-v0.2-unscored",
+        "symmetry": 1,
+        "valid": true
+    },
+    "poses": 0,
+    "qtLibraryPaths": [
+        "/Users/cherry/Desktop/project/motionDetecter/output/motionDetecter.app/Contents/PlugIns",
+        "/Users/cherry/Desktop/project/motionDetecter/output/motionDetecter.app/Contents/MacOS"
+    ],
+    "sourceKind": "external-unverified"
+}

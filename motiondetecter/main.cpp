@@ -12,19 +12,20 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <cstdio>
+#include <memory>
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
     QCoreApplication::setOrganizationName("MotionDetector");
     // Keep the existing settings location when changing the displayed product name.
     QCoreApplication::setApplicationName("PoseLab-UI");
     QGuiApplication::setApplicationDisplayName("motionDetecter");
-    QCoreApplication::setApplicationVersion("0.3.0");
+    QCoreApplication::setApplicationVersion("0.4.0");
     ui::applyTheme(app);
     QCommandLineParser parser;
     parser.setApplicationDescription("motionDetecter · 相机、MP4 录制回放与 YOLOv8-pose 姿态；模型和运行库需配置");
     parser.addHelpOption();
     parser.addVersionOption();
-    parser.addOption({"data-dir", "独立样例配置与会话目录", "directory"});
+    parser.addOption({"data-dir", "独立配置与会话数据库目录", "directory"});
     parser.addOption({"capture", "生成六页1440×900验收截图并退出", "directory"});
     parser.addOption({"export-samples", "将样例CSV和HTML写入目录并退出", "directory"});
     parser.addOption({"scenario",
@@ -36,7 +37,15 @@ int main(int argc, char *argv[]) {
     parser.addOption({"replay-report", "回放结束后写入JSON结果和同名PNG截图并退出", "file"});
     parser.addOption({"page", "启动页1~6", "number", "1"});
     parser.addOption({"recording", "在 P4 打开 4.2 录制的 MP4", "file"});
+    parser.addOption({"verify-recording", "验收模式：归档录像、导出报告并退出（来源未核验）", "file"});
+    parser.addOption({"verify-output", "录像验收输出目录，需与verify-recording一起使用", "directory"});
     parser.process(app);
+    if (parser.isSet("verify-recording") != parser.isSet("verify-output") ||
+        (parser.isSet("verify-recording") && (parser.isSet("capture") || parser.isSet("export-samples") ||
+                                            parser.isSet("replay") || parser.isSet("recording")))) {
+        std::fprintf(stderr, "录像验收需同时指定 --verify-recording 和 --verify-output，并单独运行\n");
+        return 2;
+    }
     if ((parser.isSet("replay-report") && !parser.isSet("replay")) ||
         (parser.isSet("replay") && (parser.isSet("capture") || parser.isSet("export-samples")))) {
         std::fprintf(stderr, "回放报告需要 --replay，且回放不能与样例截图/导出同时使用\n");
@@ -44,12 +53,52 @@ int main(int argc, char *argv[]) {
     }
     QTemporaryDir captureData;
     QString data = parser.value("data-dir");
-    if ((parser.isSet("capture") || parser.isSet("export-samples")) && data.isEmpty())
+    if ((parser.isSet("capture") || parser.isSet("export-samples") || parser.isSet("verify-recording")) && data.isEmpty())
         data = captureData.path();
     MainWindow w(data);
     w.setScenario(parser.value("scenario"));
     w.navigate(static_cast<ui::PageId>(qBound(1, parser.value("page").toInt(), 6) - 1));
     w.show();
+    if (parser.isSet("verify-recording")) {
+        const auto output = QDir(parser.value("verify-output")).absolutePath();
+        if (!QDir().mkpath(output)) return 2;
+        auto count = std::make_shared<int>(0);
+        QObject::connect(w.sessions(), &ui::SessionController::feedback, &app, [&](const QString &message, bool ok) {
+            if (!ok) { std::fprintf(stderr, "%s\n", qPrintable(message)); app.exit(2); }
+        });
+        QObject::connect(w.sessions(), &ui::SessionController::exportFinished, &app,
+                         [&, output, count](const QString &, bool ok) {
+            if (!ok) { app.exit(2); return; }
+            if (++*count != 3) return;
+            const auto session = w.sessions()->current();
+            if (!session || !session->archived) { app.exit(2); return; }
+            const auto document = session->document;
+            w.navigate(ui::PageId::Analysis);
+            QImage screenshot(w.centralWidget()->size(), QImage::Format_ARGB32_Premultiplied);
+            screenshot.fill(Qt::transparent); w.centralWidget()->render(&screenshot);
+            QJsonObject result{{"id", session->id}, {"sourceKind", session->sourceKind},
+                {"frames", document["frames"].toArray().size()}, {"poses", document["poses"].toArray().size()},
+                {"metrics", document["metrics"]}, {"configFile", w.settings()->configFile()},
+                {"qtLibraryPaths", QJsonArray::fromStringList(QCoreApplication::libraryPaths())},
+                {"liveCameraVerified", false}};
+            QFile report(QDir(output).filePath("session-check.json"));
+            if (!screenshot.save(QDir(output).filePath("analysis.png")) || !report.open(QFile::WriteOnly)) {
+                app.exit(2); return;
+            }
+            const auto bytes = QJsonDocument(result).toJson();
+            if (report.write(bytes) != bytes.size()) { app.exit(2); return; }
+            std::printf("Session verified: %s; %lld frames; CSV/HTML/Markdown exported\n",
+                        qPrintable(session->id), static_cast<long long>(session->samples.size()));
+            app.quit();
+        });
+        QObject::connect(w.sessions(), &ui::SessionController::archiveImported, &app, [&, output](const QString &) {
+            w.sessions()->exportSample(QDir(output).filePath("angles.csv"), true);
+            w.sessions()->exportSample(QDir(output).filePath("report.html"), false);
+            w.sessions()->exportReport(QDir(output).filePath("report.md"), "markdown");
+        });
+        QTimer::singleShot(20000, &app, [&] { std::fprintf(stderr, "录像验收超时\n"); app.exit(2); });
+        w.sessions()->importRecording(parser.value("verify-recording"));
+    }
     if (parser.isSet("recording")) {
         w.navigate(ui::PageId::Playback);
         w.findChild<ui::PlaybackPage *>()->openRecording(parser.value("recording"));

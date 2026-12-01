@@ -28,6 +28,7 @@ StoreResult calculateSessionMetrics(const QJsonObject& doc,const QJsonObject& ru
     QHash<qint64,QJsonObject> byId;
     for(const auto& v:poses) { const auto p=v.toObject(); byId.insert(p["sourceFrameId"].toInteger(),p); }
     std::vector<PoseResult> sequence;
+    int ambiguousTimeFrames=0;
     const char* channels[]={"leftKnee","rightKnee","leftHip","rightHip","trunk","leftElbow","rightElbow"};
     for(const auto& v:frames) {
         const auto f=v.toObject(); PoseResult p;
@@ -38,7 +39,17 @@ StoreResult calculateSessionMetrics(const QJsonObject& doc,const QJsonObject& ru
         const auto angles=byId.contains(id) ? byId[id]["anglesDeg"].toObject() : f["anglesDeg"].toObject();
         AngleSample* fields[]={&p.leftKnee,&p.rightKnee,&p.leftHip,&p.rightHip,&p.trunk,&p.leftElbow,&p.rightElbow};
         for(int i=0;i<7;++i) { const auto a=angles.value(QLatin1String(channels[i])); fields[i]->valid=a.isDouble(); fields[i]->degrees=a.toDouble(); }
-        sequence.push_back(p);
+        if(!sequence.empty() && sequence.back().timestampMs==p.timestampMs) {
+            // No ordering within a rounded millisecond can be inferred. Retain all
+            // source frames in storage/export, but invalidate the entire group for
+            // derivatives and cycle detection. Never manufacture a +1ms timestamp.
+            if(sequence.back().frameId>=0) ++ambiguousTimeFrames;
+            ++ambiguousTimeFrames;
+            auto& previous=sequence.back();
+            previous.frameId=-1;
+            previous.leftKnee.valid=previous.rightKnee.valid=previous.leftHip.valid=false;
+            previous.rightHip.valid=previous.trunk.valid=previous.leftElbow.valid=previous.rightElbow.valid=false;
+        } else sequence.push_back(p);
     }
     const auto result=AnalysisEngine(config).analyze(sequence);
     if(result.result.status==Status::InvalidArgument) return {StoreStatus::InvalidData,QString::fromStdString(result.result.message)};
@@ -54,7 +65,9 @@ StoreResult calculateSessionMetrics(const QJsonObject& doc,const QJsonObject& ru
         {"peakSpeed",m.angularSpeedAvailable?QJsonValue(m.peakAngularSpeedDegPerSec):QJsonValue()},
         {"symmetry",m.symmetryAvailable?QJsonValue(m.symmetryScore):QJsonValue()},
         {"qualityScore",m.qualityScoreAvailable?QJsonValue(m.qualityScore):QJsonValue()},
-        {"cycles",cycles},{"engineeringRuleEnabled",config.quality.enabled}};
+        {"cycles",cycles},{"engineeringRuleEnabled",config.quality.enabled},
+        {"ambiguousTimeFrames",ambiguousTimeFrames},
+        {"analysisTimePolicy","capture-ms; repeated-ms groups treated as missing"}};
     return {};
 }
 }

@@ -58,6 +58,7 @@ class MainWindow : public QMainWindow {
     ui::PoseReplay *m_replay;
     ui::PosePipeline *m_posePipeline;
     QString m_poseToken, m_modelPath;
+    QString m_archiveRecording;
     bool m_poseRequested = false, m_poseSynthetic = false;
     void startCameraPose(const QString &modelPath, bool synthetic);
     ui::SettingsController *m_settings;

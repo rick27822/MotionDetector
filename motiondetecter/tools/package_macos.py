@@ -30,10 +30,14 @@ plugins = staging / 'Contents/PlugIns/platforms'
 plugins.mkdir(parents=True, exist_ok=True)
 for name in ['libqcocoa.dylib', 'libqoffscreen.dylib']:
     shutil.copy2(args.plugins / 'platforms' / name, plugins / name)
+sqlite_plugin = staging / 'Contents/PlugIns/sqldrivers/libqsqlite.dylib'
+sqlite_plugin.parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(args.plugins / 'sqldrivers/libqsqlite.dylib', sqlite_plugin)
 cmd = [shutil.which('macdeployqt') or '/opt/homebrew/bin/macdeployqt', str(staging),
        '-no-plugins', '-no-codesign', '-libpath=/opt/homebrew/lib',
        '-libpath=/opt/homebrew/opt/qt/lib']
 cmd += [f'-executable={plugins/name}' for name in ['libqcocoa.dylib', 'libqoffscreen.dylib']]
+cmd += [f'-executable={sqlite_plugin}']
 result = subprocess.run(cmd, capture_output=True, text=True)
 print(result.stdout, end='')
 print(result.stderr, end='')

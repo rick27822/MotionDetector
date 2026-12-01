@@ -1,5 +1,25 @@
 # motionDetecter · 动作捕捉检测系统
 
+## 会话数据集成版本（2026-12-01）
+
+本地功能分支 `codex/session-data-integration` 在主分支 `18ad183` 上接入 PR #6（`week05-data`，`8d8c8a7`）和相机分支 `2e64214`。主程序版本为0.4.0。以下历史章节保留各阶段证据；当前能力以本节和[本轮交接](docs/会话集成交接_2026-12-01.md)为准。
+
+- P1录制完成后异步调用正式SessionStore归档视频引用、逐帧索引、已完成推理的完整姿态与指标；关闭时等待录像收尾与已排队归档。保存成功后，P4/P5出现同一会话，重启后可恢复。
+- P4显示实际录像角度曲线；播放、拖动、倍速、点击曲线定位使用视频PTS，按源帧号/采集毫秒读取骨架；无人体/缺失姿态清空骨架。新增“打开合成录像样例”入口。
+- P5读取正式会话指标，调用正式服务导出CSV、带SVG曲线的HTML及Markdown摘要。评分标准v0.1仍是关闭的提案，PDF尚未实现。
+- P3/P6使用ConfigStore，兼容迁移原UI配置并保留旧文件及未知扩展。录像期间禁止更改配置或切换模型。新Mac应用包包含QtSql与QSQLITE插件。
+- 原始录像中允许不同源帧共享同一采集毫秒；原时间、帧号和PTS均不改写。分析将这些同毫秒帧组视为缺失，避免虚假速度和计次，报告说明该处理。
+
+本机应用：`output/motionDetecter.app`。P4点击“打开合成录像样例”可验收归档、回放、分析和导出；样例为生成画面与合成角度，不代表真人识别。相机/解码仍依赖项目Python环境；真实ONNX仍需匹配模型与当前平台运行库。
+
+```sh
+cmake -S motiondetecter -B motiondetecter/build-session \
+  -DCMAKE_PREFIX_PATH=/opt/homebrew/opt/qt -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build motiondetecter/build-session -j 4
+ctest --test-dir motiondetecter/build-session --output-on-failure
+python3 motiondetecter/tools/package_macos.py --build motiondetecter/build-session --replace
+```
+
 ## 姿态接入版本（2026-11-30）
 
 开发分支 `codex/pose-integration` 已同步主分支 `4d0cd66` 中张在庆的源码包，将推理后端、角度计算与相机帧接入六页主程序。P3 新增模型选择、显式启动/停止、配置下发与真实加载状态；P1 使用同一源帧显示骨架、HUD和计次，录像按原帧号写角度。合成姿态仅可在“演示视频”输入上显式启用，**不识别人像**。

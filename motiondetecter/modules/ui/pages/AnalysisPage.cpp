@@ -91,7 +91,7 @@ AnalysisPage::AnalysisPage(AppState *s, SessionController *c, QWidget *p)
     m_history=new QVBoxLayout(historyRows);
     m_history->setContentsMargins(0,0,0,0);
     history->body->addWidget(historyRows);
-    auto note = label("按当前会话序列计算；合成样例和外部文件分别标注。", true);
+    auto note = label("按当前会话序列计算；来源标记随会话保存。", true);
     note->setWordWrap(true);
     note->setStyleSheet("font-size:10px;color:#71717A;");
     history->body->addWidget(note);
@@ -99,7 +99,7 @@ AnalysisPage::AnalysisPage(AppState *s, SessionController *c, QWidget *p)
     right->addWidget(history, 1);
     auto actions = new QHBoxLayout;
     actions->setSpacing(10);
-    m_report = button("导出指标摘要", "exportReport", "primary");
+    m_report = button("导出报告", "exportReport", "primary");
     m_csv = button("导出角度 CSV", "exportCsv");
     actions->addWidget(m_report);
     actions->addWidget(m_csv);
@@ -129,30 +129,36 @@ void AnalysisPage::refresh() {
                           QString::number(a.peakSpeed, 'f', 0) + "°/s",
                           QString::number(a.symmetryPercent, 'f', 0) + "%"};
     const bool available[]={a.valid,a.valid,a.valid&&a.speedAvailable,a.valid&&a.symmetryAvailable};
-    const auto source=s ? (s->synthetic ? QString("合成样例") : QString("外部文件 · 来源未核验")) : QString();
+    const auto source=s ? (s->sourceLabel()) : QString();
     for (int i = 0; i < 4; i++) {
         m_metrics[i]->setText(available[i] ? values[i] : "—");
         m_metricNotes[i]->setText(available[i] ? source+" · 离线实算" : "有效数据不足");
     }
     m_heading->setText("角度 · 时间曲线（"+source+"）");
-    m_ring->setScore(a.valid&&a.scoreAvailable ? a.scorePercent : -1,a.valid ? a.grade : "暂无数据");
-    m_scoreNote->setText("评分规则尚未启用\n完整动作次数："+(a.valid ? QString::number(a.repetitions) : "—"));
+    m_ring->setScore(a.valid&&a.scoreAvailable ? a.scorePercent : -1,a.valid ? a.grade : "未评分");
+    m_scoreNote->setText((a.scoreAvailable ? QString("工程评分 %1/10 · 圆环按百分制显示").arg(a.scorePercent/10,0,'f',1)
+                                         : QString("评分规则尚未启用"))+QString("\n完整动作次数：")+(a.valid ? QString::number(a.repetitions) : "—"));
     m_status->setText(s ? "会话："+s->name+" · "+source+"；陈艺夫离线算法计算。\n规则版本："+a.ruleVersion
                         : "暂无会话，可导入角度文件进行离线分析。");
     if (s&&!a.valid) m_status->setText("当前序列无法分析："+a.error);
+    if (s && s->document["metrics"].toObject()["ambiguousTimeFrames"].toInt() > 0)
+        m_status->setText(m_status->text() + "\n同毫秒帧组按缺失处理；回放和导出保留全部原始帧。");
     {
         QSignalBlocker block(m_sessionChoice);
         m_sessionChoice->clear();
         for (const auto &session:m_state->sessions)
-            m_sessionChoice->addItem(session.name+(session.synthetic ? " · 合成" : " · 外部"),session.id);
+            m_sessionChoice->addItem(session.name+" · "+(session.loaded ? session.sourceLabel() : "已归档"),session.id);
         m_sessionChoice->setCurrentIndex(m_sessionChoice->findData(m_state->sessionId));
     }
     while (auto item=m_history->takeAt(0)) { delete item->widget(); delete item; }
     for (const auto &session:m_state->sessions.mid(0,3)) {
         auto provider=OfflineAnalysisAdapter{};
         const auto metrics=provider.analyze(session.samples);
-        auto entry=label(session.name+" · "+(session.synthetic ? "合成" : "外部")+"\n"+
-                         (metrics.valid ? QString::number(metrics.maximum,'f',1)+"°" : "不可用"),true);
+        const auto stored = session.document["metrics"].toObject();
+        const bool valid = session.archived ? stored["maximum"].isDouble() : metrics.valid;
+        const double maximum = session.archived ? stored["maximum"].toDouble() : metrics.maximum;
+        auto entry=label(session.name+" · "+(session.loaded ? session.sourceLabel() : "待加载")+"\n"+
+                         (valid ? QString::number(maximum,'f',1)+"°" : "不可用"),true);
         entry->setWordWrap(true);
         m_history->addWidget(entry);
     }
@@ -166,10 +172,12 @@ void AnalysisPage::exportFile(bool csv) {
     QString dir = m_state->config.storagePath;
     QDir().mkpath(dir);
     auto path = QFileDialog::getSaveFileName(
-        this, csv ? "导出角度 CSV" : "导出离线指标 HTML 摘要",
+        this, csv ? "导出角度 CSV" : "导出会话报告",
         QDir(dir).filePath("motionDetecter-" + s->id + (csv ? ".csv" : ".html")),
-        csv ? "CSV 文件 (*.csv)" : "HTML 报告 (*.html)");
-    if (!path.isEmpty())
-        m_controller->exportSample(path, csv);
+        csv ? "CSV 文件 (*.csv)" : (s->archived ? "HTML 报告 (*.html);;Markdown 摘要 (*.md)" : "HTML 摘要 (*.html)"));
+    if (!path.isEmpty()) {
+        if (!csv && path.endsWith(".md", Qt::CaseInsensitive)) m_controller->exportReport(path, "markdown");
+        else m_controller->exportSample(path, csv);
+    }
 }
 } // namespace ui

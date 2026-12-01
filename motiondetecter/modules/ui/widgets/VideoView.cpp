@@ -132,7 +132,7 @@ void VideoView::paintEvent(QPaintEvent *) {
             p.drawImage(r, m_cameraImage);
             p.restore();
         }
-        if (m_playback || m_qr || !m_pose.detected) return;
+        if (m_qr || !m_pose.detected) return;
     } else if (!m_available) {
         p.setPen(Muted);
         p.drawText(rect(), Qt::AlignCenter, m_sourceNote.isEmpty()

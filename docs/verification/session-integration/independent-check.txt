@@ -1,0 +1,6 @@
+PASS: packaged app first run and independent restart recovered the same session and metrics.
+PASS: SQLite contains one 96-frame session; all original source IDs, capture ms, PTS and angles preserved exactly.
+PASS: CSV contains 96 rows; capture origin 63ms remains distinct from video origin 0ms; HTML SVG parses.
+PASS: 16 ambiguous-time frames handled as missing for analysis; one valid cycle, unscored; no fabricated full poses.
+PASS: QSQLITE loaded from inside the application bundle, not a developer plugin directory.
+Input is a generated video with synthetic angles, conservatively imported as external-unverified; no live human inference verified.

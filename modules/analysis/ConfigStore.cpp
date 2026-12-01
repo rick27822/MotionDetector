@@ -49,7 +49,7 @@ ConfigResult ConfigStore::validate(const QJsonObject& o) {
     if(!o.value("pose").isObject() || !o.value("capture").isObject() || !o.value("settings").isObject())
         return failure(ConfigStatus::InvalidData,"缺少配置分区");
     const auto p=o.value("pose").toObject(),c=o.value("capture").toObject(),s=o.value("settings").toObject();
-    const QStringList models={"BlazePose","MoveNet","HRNet"};
+    const QStringList models={"BlazePose","MoveNet","HRNet","YOLOv8Pose"};
     if(!p.value("model").isString() || !models.contains(p.value("model").toString()) ||
        !number(p,"confidenceThreshold",0,1) || !number(p,"nmsThreshold",0,1) ||
        !number(p,"smoothingAlpha",0,1) || !number(p,"keypointPreset",16,33,true) ||

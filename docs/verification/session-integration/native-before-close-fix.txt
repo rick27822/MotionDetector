@@ -1,0 +1,9 @@
+********* Start testing of SessionUiTests *********
+Config: Using QtTest library 6.11.0, Qt 6.11.0 (arm64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 17.0.0 (clang-1700.6.4.2)), macos 15.5.0
+PASS   : SessionUiTests::initTestCase()
+PASS   : SessionUiTests::playbackCurveSeekMatchesVideoAndClearsMissingSkeleton()
+FAIL!  : SessionUiTests::liveRecordingAutomaticallyArchivesAndRestoresPose() '!restarted.sessions()->current()->document["poses"].toArray().isEmpty()' returned FALSE. ()
+   Loc: [/Users/cherry/Desktop/project/motionDetecter/motiondetecter/tests/session_ui_tests.cpp(243)]
+PASS   : SessionUiTests::cleanupTestCase()
+Totals: 3 passed, 1 failed, 0 skipped, 0 blacklisted, 8663ms
+********* Finished testing of SessionUiTests *********

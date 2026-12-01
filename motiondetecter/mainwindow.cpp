@@ -13,6 +13,7 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QSignalBlocker>
+#include <QEventLoop>
 using namespace ui;
 MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(parent) {
     setWindowTitle("motionDetecter · 动作捕捉检测系统 · UI 样例");
@@ -138,9 +139,35 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
     });
     connect(m_posePipeline, &PosePipeline::resultReady, this,
             [this,realtime](const core::PoseResult &result, const QImage &image, const QString &session) {
+        m_sessions->archivePose(result, session);
         if (m_poseToken.isEmpty()) return;
         realtime->presentPoseFrame(image,session,result.frameId,result.timestampMs);
         m_realtime->onPoseReady(result,m_poseToken);
+    });
+    connect(realtime->camera, &CameraStream::recordingChanged, this, [this, realtime](const QJsonObject &event) {
+        const auto state = event["state"].toString();
+        if (state == "started") {
+            m_state->captureRecording = true;
+            emit m_state->detectionChanged();
+            m_archiveRecording = event["recordingId"].toString();
+            const bool synthetic = realtime->camera->deviceInfo().protocol == "demo" ||
+                                   (m_posePipeline->ready() && m_posePipeline->synthetic());
+            m_sessions->beginRecording(m_archiveRecording, synthetic ? "synthetic" : "real-capture",
+                {{"name", "录像 " + QDateTime::currentDateTime().toString("MM-dd HH:mm:ss")},
+                 {"uiConfig", m_state->config.toJson()}, {"poseBackend", m_posePipeline->backendName()},
+                 {"modelPath", m_modelPath}});
+        } else if (state == "finished") {
+            m_state->captureRecording = false;
+            emit m_state->detectionChanged();
+            const auto id = event["recordingId"].toString(m_archiveRecording);
+            m_sessions->finishRecording(id, event["path"].toString());
+            if (id == m_archiveRecording) m_archiveRecording.clear();
+        } else if (state == "failed" || state == "exited") {
+            m_state->captureRecording = false;
+            emit m_state->detectionChanged();
+            m_sessions->finishRecording(m_archiveRecording, {});
+            m_archiveRecording.clear();
+        }
     });
     m_pages->addWidget(realtime);
     connect(realtime, &RealtimePage::cameraModeChanged, this, [this, mode](bool live) {
@@ -245,6 +272,9 @@ QString MainWindow::beginRealtimeInput(const QString &sourceName) {
     return activateRealtimeInput(sourceName);
 }
 void MainWindow::startCameraPose(const QString &modelPath, bool synthetic) {
+    if (m_state->captureRecording) {
+        showFeedback("请先结束录像，再切换姿态模型。", false); return;
+    }
     auto page = findChild<RealtimePage *>();
     if (!page->cameraSelected() || page->camera->deviceInfo().state != camera::ConnectionState::Streaming) {
         showFeedback("请先在实时检测或设备连接页启动采集，收到画面后再启动姿态服务。",false);
@@ -350,6 +380,29 @@ void MainWindow::resizeEvent(QResizeEvent *e) {
         m_toast->move(width() - m_toast->width() - 20, height() - m_toast->height() - 20);
 }
 void MainWindow::closeEvent(QCloseEvent *event) {
+    if (!m_archiveRecording.isEmpty()) {
+        auto camera = findChild<RealtimePage *>()->camera;
+        QEventLoop finished;
+        auto connection = connect(camera, &CameraStream::recordingChanged, &finished, [&](const QJsonObject &e) {
+            if (e["state"] != "started") finished.quit();
+        });
+        camera->stopRecording();
+        QTimer::singleShot(15000, &finished, &QEventLoop::quit);
+        finished.exec();
+        disconnect(connection);
+        if (!m_archiveRecording.isEmpty()) {
+            showFeedback("录像尚未结束，请稍后再次关闭。", false);
+            event->ignore(); return;
+        }
+    }
+    if (m_sessions->settlingRecordings()) {
+        QEventLoop grace;
+        QTimer::singleShot(600, &grace, &QEventLoop::quit);
+        grace.exec();
+    }
+    m_posePipeline->stop();
+    findChild<RealtimePage *>()->camera->stop();
+    m_sessions->flushRecordings();
     m_detection->stop();
     QMainWindow::closeEvent(event);
 }

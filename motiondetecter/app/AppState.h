@@ -22,6 +22,14 @@ struct DemoSession {
     qint64 durationMs = 12573;
     QVector<core::AngleSample> samples;
     bool synthetic = true;
+    bool archived = false, loaded = true;
+    QString sourceKind, videoPath;
+    QJsonObject document;
+    QString sourceLabel() const {
+        if (sourceKind == "real-capture") return "实拍采集";
+        if (sourceKind == "synthetic" || synthetic) return "合成样例";
+        return "外部文件 · 来源未核验";
+    }
 };
 class AppState : public QObject {
     Q_OBJECT
@@ -32,6 +40,7 @@ class AppState : public QObject {
     bool connected = true, detecting = true, recording = false;
     bool realtimeInput = false;
     bool cameraInput = false, cameraStreaming = false;
+    bool captureRecording = false;
     QString cameraName, cameraDetail;
     QString poseStatus = "姿态服务未启动";
     bool showSkeleton = true, showAngles = true;
