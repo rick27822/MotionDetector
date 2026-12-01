@@ -64,6 +64,7 @@ async function connect(expectedGeneration) {
     }
     session = answer.session;
     await peer.setRemoteDescription({type:answer.type,sdp:answer.sdp});
+    if (pc !== peer || expectedGeneration !== generation) return;
     clearTimeout(reconnectTimer);
     reconnectTimer = setTimeout(() => { if (pc === peer && peer.connectionState !== "connected") {connecting = false; scheduleReconnect();} }, 18000);
   } catch (error) {
@@ -157,5 +158,5 @@ function stop() {
   $("badge").textContent = "未连接"; status("已停止采集，摄像头已释放。");
 }
 $("start").addEventListener("click", start); $("stop").addEventListener("click", stop);
-window.addEventListener("pagehide", () => { if (stream) stream.getTracks().forEach(t => t.stop()); if (pc) pc.close(); });
+window.addEventListener("pagehide", () => { if (active) stop(); });
 if (!token) status("请先扫描电脑端的配对二维码。");
