@@ -102,6 +102,23 @@ class LifecycleTests(unittest.TestCase):
             self.engine.stop()
         self.assertTrue(camera.released)
 
+    def test_local_video_recovers_from_invalid_timestamps(self):
+        frame = np.zeros((32, 32, 3), np.uint8)
+        timestamps = [-40, float("nan"), float("inf"), 145, 0, 240]
+        with patch("camera_module.core.cv2.VideoCapture") as video, \
+                patch.object(self.engine, "ingest", wraps=self.engine.ingest) as ingest:
+            cap = video.return_value
+            cap.get.side_effect = [25, *timestamps]
+            cap.read.side_effect = [(True, frame)] * len(timestamps) + [(False, None)]
+            self.engine.start(__file__)
+            deadline = time.monotonic() + 3
+            while self.engine.stats()["status"] in ("opening", "running") and time.monotonic() < deadline:
+                time.sleep(.01)
+            stats = self.engine.stats()
+            self.assertEqual(stats["status"], "ended", stats)
+            np.testing.assert_allclose([call.args[2] for call in ingest.call_args_list],
+                                       [0, .04, .08, .145, .185, .24])
+
     def test_actual_video_file_decodes_and_reaches_eof(self):
         with tempfile.TemporaryDirectory() as folder:
             path = str(Path(folder)/"test.avi")
