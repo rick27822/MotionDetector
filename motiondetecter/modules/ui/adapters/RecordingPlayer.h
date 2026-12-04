@@ -11,7 +11,7 @@ class RecordingPlayer : public QObject {
   public:
     explicit RecordingPlayer(QObject *parent);
     ~RecordingPlayer() override;
-    void open(const QString &path);
+    void open(const QString &path, bool plainVideo = false);
     void close();
     void seek(int ms);
     void toggle();

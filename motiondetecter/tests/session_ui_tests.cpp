@@ -51,6 +51,37 @@ private slots:
         auto empty=worker.estimateFrame(std::make_shared<const core::Mat>(image.width(),image.height()),200);
         QVERIFY(!empty.detected); QCOMPARE(empty.validAngles,quint32(0));
     }
+    void cameraAutoStartsOnStreamingAndHonorsManualStop() {
+        const auto path = qEnvironmentVariable("POSELAB_REAL_IMAGE");
+        if (path.isEmpty()) QSKIP("Requires the public photo and real pose model");
+        auto image = QImage(path).convertToFormat(QImage::Format_BGR888);
+        QVERIFY(!image.isNull());
+        const auto frame = cv::Mat(image.height(), image.width(), CV_8UC3,
+                                   image.bits(), image.bytesPerLine()).clone();
+        QTemporaryDir dir;
+        MainWindow w(dir.path());
+        auto page = w.findChild<RealtimePage *>();
+        auto stop = w.findChild<QPushButton *>("stopPosePipeline");
+        auto pipeline = w.posePipeline();
+        QSignalSpy results(pipeline, &PosePipeline::resultReady);
+
+        page->physicalCaptureStarting();
+        page->camera->connectionStateChanged(camera::ConnectionState::Waiting);
+        QVERIFY(!pipeline->ready());
+        page->camera->connectionStateChanged(camera::ConnectionState::Streaming);
+        QTRY_VERIFY_WITH_TIMEOUT(pipeline->ready(), 10000);
+        page->camera->sourceFrameReady(frame, "camera-test-first", 0, 100);
+        QTRY_VERIFY_WITH_TIMEOUT(!results.isEmpty(), 5000);
+        QVERIFY(qvariant_cast<core::PoseResult>(results.last().at(0)).detected);
+
+        stop->click();
+        page->camera->connectionStateChanged(camera::ConnectionState::Streaming);
+        QVERIFY(!pipeline->ready());
+        QCOMPARE(pipeline->status(), QString("姿态服务已停止"));
+        page->physicalCaptureStarting();
+        page->camera->connectionStateChanged(camera::ConnectionState::Streaming);
+        QTRY_VERIFY_WITH_TIMEOUT(pipeline->ready(), 10000);
+    }
     void realOnnxFilePreviewRecordingAndFailureRecovery() {
         const auto path=qEnvironmentVariable("POSELAB_REAL_VIDEO");
         if (path.isEmpty()) QSKIP("Requires public-photo video and real resources");
@@ -269,6 +300,34 @@ private slots:
         }
         w.close();
     }
+    void p4OpensPlainVideoWithoutSessionMetadata() {
+        const auto path = qEnvironmentVariable("POSELAB_SHORT_VIDEO");
+        if (path.isEmpty()) QSKIP("Requires a standalone MP4 fixture");
+        QTemporaryDir dir;
+        MainWindow w(dir.path()); w.show(); w.navigate(PageId::Playback);
+        auto page = w.findChild<PlaybackPage *>();
+        auto player = page->findChild<RecordingPlayer *>();
+        QSignalSpy frames(player, &RecordingPlayer::frameReady);
+        QSignalSpy failures(player, &RecordingPlayer::failed);
+        QSignalSpy archives(w.sessions(), &SessionController::archiveImported);
+        page->openRecording(path);
+        QTRY_VERIFY_WITH_TIMEOUT(!frames.isEmpty() || !failures.isEmpty(), 10000);
+        if (!failures.isEmpty()) QFAIL(qPrintable(failures.first().at(0).toString()));
+        QCOMPARE(frames.last().at(2).toLongLong(), qint64(-1));
+        QVERIFY(!qvariant_cast<QImage>(frames.last().at(0)).isNull());
+        QVERIFY(!page->chart->isVisible());
+        QCOMPARE(archives.size(), 0);
+        player->seek(player->duration());
+        QTRY_COMPARE_WITH_TIMEOUT(frames.last().at(1).toInt(), player->duration(), 5000);
+        player->seek(0);
+        QTRY_COMPARE_WITH_TIMEOUT(frames.last().at(1).toInt(), 0, 5000);
+        player->toggle();
+        QTRY_VERIFY_WITH_TIMEOUT(frames.last().at(1).toInt() > 0, 5000);
+        player->toggle();
+        QVERIFY(!player->playing());
+        page->findChild<QPushButton *>("session")->click();
+        QVERIFY(page->chart->isVisible());
+    }
     void liveRecordingAutomaticallyArchivesAndRestoresPose() {
         if (!qEnvironmentVariableIsSet("POSELAB_CAMERA_DIR")) QSKIP("Requires camera runtime");
         QTemporaryDir directory;
@@ -283,6 +342,8 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(w.posePipeline()->ready(), 5000);
             QTRY_VERIFY_WITH_TIMEOUT(w.realtime()->pose().detected, 5000);
             QSignalSpy imported(w.sessions(), &SessionController::archiveImported);
+            auto player = w.findChild<PlaybackPage *>()->findChild<RecordingPlayer *>();
+            QSignalSpy decoded(player, &RecordingPlayer::frameReady);
             QJsonObject recording;
             connect(page->camera, &CameraStream::recordingChanged, &w, [&](const QJsonObject &event) { recording = event; });
             QVERIFY(page->camera->startRecording(directory.filePath("videos")));
@@ -296,6 +357,9 @@ private slots:
             QTRY_COMPARE_WITH_TIMEOUT(imported.size(), 1, 10000);
             const auto session = w.sessions()->current(); QVERIFY(session && session->archived);
             id = session->id;
+            w.navigate(PageId::Playback);
+            QTRY_VERIFY_WITH_TIMEOUT(!decoded.isEmpty(), 10000);
+            QVERIFY(!qvariant_cast<QImage>(decoded.constLast().at(0)).isNull());
             QCOMPARE(session->sourceKind, QString("synthetic"));
             QVERIFY(!session->document["poses"].toArray().isEmpty());
             QVERIFY(session->document["poses"].toArray().size() <= session->document["frames"].toArray().size());
@@ -311,8 +375,13 @@ private slots:
             w.close();
         }
         MainWindow restarted(directory.path());
+        restarted.navigate(PageId::Playback);
+        auto player = restarted.findChild<PlaybackPage *>()->findChild<RecordingPlayer *>();
+        QSignalSpy decoded(player, &RecordingPlayer::frameReady);
         QTRY_VERIFY_WITH_TIMEOUT(restarted.sessions()->current() && restarted.sessions()->current()->archived, 5000);
         QCOMPARE(restarted.state()->sessionId, id);
+        QTRY_VERIFY_WITH_TIMEOUT(!decoded.isEmpty(), 10000);
+        QVERIFY(!qvariant_cast<QImage>(decoded.constLast().at(0)).isNull());
         QVERIFY(!restarted.sessions()->current()->document["poses"].toArray().isEmpty());
     }
 };

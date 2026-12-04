@@ -91,7 +91,7 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
     status->setObjectName("posePipelineStatus");
     status->setWordWrap(true);
     live->body->addWidget(status);
-    live->body->addWidget(label("先在 P1/P2 启动摄像头或本地视频，再启动 ONNX。留空时自动使用随应用提供的模型和运行库；加载失败会明确提示。",true));
+    live->body->addWidget(label("电脑和手机摄像头收到画面后自动启动 ONNX。本地视频收到画面后可手动启动 ONNX。留空时自动使用随应用提供的模型和运行库；加载失败会明确提示。",true));
     connect(choose,&QPushButton::clicked,this,[this,path] {
         const auto file = QFileDialog::getOpenFileName(this,"选择 YOLOv8-pose ONNX",{},"ONNX 模型 (*.onnx)");
         if (!file.isEmpty()) path->setText(file);
