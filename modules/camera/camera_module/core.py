@@ -300,7 +300,19 @@ class CameraEngine:
                                     self._condition.notify_all()
                             return
                         raise RuntimeError("摄像头读取失败，请检查连接后重新开始")
-                    media_time = cap.get(cv2.CAP_PROP_POS_MSEC)/1000 if video_file else None
+                    if video_file:
+                        # OpenCV 对部分本地视频（无时间戳/特定编码）返回 -1.0，
+                        # 直接使用会产生负的 media_time 并触发 ingest 校验。
+                        # 无效时按帧号与帧率回退推算，保证非负有限；仍无法推算则传 None。
+                        raw_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
+                        if isinstance(raw_ms, (int, float)) and math.isfinite(raw_ms) and raw_ms >= 0:
+                            media_time = raw_ms / 1000
+                        elif rate > 0:
+                            media_time = index / rate
+                        else:
+                            media_time = None
+                    else:
+                        media_time = None
                 self.ingest(bgr, session, media_time)
                 index += 1
                 deadline = max(deadline + 1 / rate, time.monotonic())
