@@ -22,6 +22,7 @@ struct DemoSession {
     QString id, name, date, status = "样例会话";
     qint64 durationMs = 12573;
     QVector<core::AngleSample> samples;
+    QVector<bool> observedSamples;
     bool synthetic = true;
     bool archived = false, loaded = true;
     QString sourceKind, videoPath;

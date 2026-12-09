@@ -1,0 +1,12 @@
+********* Start testing of UiTests *********
+Config: Using QtTest library 6.11.0, Qt 6.11.0 (arm64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 17.0.0 (clang-1700.6.4.2)), macos 15.5.0
+PASS   : UiTests::initTestCase()
+FAIL!  : UiTests::finishedInputKeepsCompletedCountUntilNextInput() Compared values are not the same
+   Actual   (w.realtime()->result().completedReps): 0
+   Expected (std::uint64_t(1))                    : 1
+   Loc: [/Users/cherry/Desktop/project/motionDetecter/motiondetecter/tests/ui_tests.cpp(849)]
+FAIL!  : UiTests::chartDrawsIsolatedAngleObservation() 'cyanPixels>3' returned FALSE. (A single measured angle must render as a visible point)
+   Loc: [/Users/cherry/Desktop/project/motionDetecter/motiondetecter/tests/ui_tests.cpp(866)]
+PASS   : UiTests::cleanupTestCase()
+Totals: 2 passed, 2 failed, 0 skipped, 0 blacklisted, 639ms
+********* Finished testing of UiTests *********

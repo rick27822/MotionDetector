@@ -20,7 +20,7 @@ int main(int argc, char *argv[]) {
     // Keep the existing settings location when changing the displayed product name.
     QCoreApplication::setApplicationName("PoseLab-UI");
     QGuiApplication::setApplicationDisplayName("motionDetecter");
-    QCoreApplication::setApplicationVersion("0.5.1");
+    QCoreApplication::setApplicationVersion("0.5.2");
     ui::applyTheme(app);
     QCommandLineParser parser;
     parser.setApplicationDescription("motionDetecter · 相机、MP4 录制回放与 YOLOv8-pose 姿态；模型和运行库需配置");

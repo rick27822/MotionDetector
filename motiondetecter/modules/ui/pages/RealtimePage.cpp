@@ -104,6 +104,11 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     m_repCount = label("累计次数：—");
     m_repCount->setObjectName("realtimeRepCount");
     hint->body->addWidget(m_repCount);
+    auto countRule = label("完整深蹲：左膝≥160° → ≤120° → ≥160°，周期至少0.5秒", true);
+    countRule->setWordWrap(true);
+    countRule->setObjectName("realtimeCountRule");
+    countRule->setStyleSheet("font-size:10px;color:#A1A1AA;");
+    hint->body->addWidget(countRule);
     col->addWidget(hint);
     col->addStretch();
     body->addWidget(right);

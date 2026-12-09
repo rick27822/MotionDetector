@@ -60,6 +60,7 @@ AnalysisPage::AnalysisPage(AppState *s, SessionController *c, QWidget *p)
     h->addWidget(legend);
     main->body->addLayout(h);
     m_chart = new ChartView;
+    m_chart->setObjectName("analysisChart");
     m_chart->setSecondChannel(core::JointAngle::Trunk);
     m_chart->setPosition(9100);
     main->body->addWidget(m_chart, 1);
@@ -123,7 +124,7 @@ AnalysisPage::AnalysisPage(AppState *s, SessionController *c, QWidget *p)
 void AnalysisPage::refresh() {
     auto a = m_controller->analysis();
     auto s = m_controller->current();
-    m_chart->setSamples(s ? s->samples : QVector<core::AngleSample>{});
+    m_chart->setSamples(s ? s->samples : QVector<core::AngleSample>{}, s ? s->observedSamples : QVector<bool>{});
     QStringList values = {QString::number(a.maximum, 'f', 0) + "°",
                           QString::number(a.rom, 'f', 0) + "°",
                           QString::number(a.peakSpeed, 'f', 0) + "°/s",
