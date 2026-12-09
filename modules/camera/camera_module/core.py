@@ -271,6 +271,7 @@ class CameraEngine:
                     cap.set(cv2.CAP_PROP_FPS, capture.fps)
                     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
             rate = capture.fps
+            previous_time = None
             if video_file:
                 file_rate = cap.get(cv2.CAP_PROP_FPS)
                 rate = file_rate if 1 <= file_rate <= 120 else capture.fps
@@ -300,19 +301,16 @@ class CameraEngine:
                                     self._condition.notify_all()
                             return
                         raise RuntimeError("摄像头读取失败，请检查连接后重新开始")
+                    media_time = None
                     if video_file:
-                        # OpenCV 对部分本地视频（无时间戳/特定编码）返回 -1.0，
-                        # 直接使用会产生负的 media_time 并触发 ingest 校验。
-                        # 无效时按帧号与帧率回退推算，保证非负有限；仍无法推算则传 None。
+                        # Some decoders return negative PTS or keep reporting zero.
                         raw_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
-                        if isinstance(raw_ms, (int, float)) and math.isfinite(raw_ms) and raw_ms >= 0:
-                            media_time = raw_ms / 1000
-                        elif rate > 0:
-                            media_time = index / rate
-                        else:
-                            media_time = None
-                    else:
-                        media_time = None
+                        media_time = (raw_ms / 1000 if isinstance(raw_ms, (int, float))
+                                      and math.isfinite(raw_ms) and raw_ms >= 0 else None)
+                        if (media_time is None
+                                or (previous_time is not None and media_time <= previous_time)):
+                            media_time = 0.0 if previous_time is None else previous_time + 1 / rate
+                        previous_time = media_time
                 self.ingest(bgr, session, media_time)
                 index += 1
                 deadline = max(deadline + 1 / rate, time.monotonic())
