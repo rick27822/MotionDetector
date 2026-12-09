@@ -121,6 +121,37 @@ class LifecycleTests(unittest.TestCase):
             self.assertEqual(self.engine.read_frame(after_id=last.packet.frame_id).status, "end_of_stream")
             self.engine.stop()
 
+    def test_video_with_invalid_pos_msec_uses_frame_rate_fallback(self):
+        # OpenCV 对部分本地视频返回 POS_MSEC = -1，原代码会得到负的 media_time
+        # 并在 ingest() 抛 ValueError，采集线程直接终止。
+        class FakeVideo:
+            def __init__(self, _path): self.frames = 0
+            def isOpened(self): return True
+            def set(self, *_): pass
+            def get(self, prop):
+                if prop == cv2.CAP_PROP_FPS: return 20.0
+                if prop == cv2.CAP_PROP_POS_MSEC: return -1.0
+                return 0.0
+            def read(self):
+                if self.frames >= 3: return False, None
+                self.frames += 1
+                return True, np.zeros((64,96,3), np.uint8)
+            def release(self): pass
+
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder)/"sample.mp4")
+            Path(path).touch()
+            with patch("camera_module.core.cv2.VideoCapture", FakeVideo):
+                self.engine.start(path, CaptureConfig(fps=20))
+                first = self.engine.latest(timeout=2)
+                self.assertIsNotNone(first, "POS_MSEC 无效时不应导致采集线程崩溃")
+                self.assertEqual(first.media_time, 0.0)
+                deadline = time.monotonic()+3
+                while self.engine.stats()["status"] != "ended" and time.monotonic()<deadline: time.sleep(.02)
+                self.assertEqual(self.engine.stats()["status"], "ended")
+                self.assertEqual(self.engine.stats()["frames"], 3)
+                self.engine.stop()
+
     def test_live_config_changes_next_frame(self):
         self.engine.start("demo",CaptureConfig(160,90,30))
         first = self.engine.latest(timeout=2)
