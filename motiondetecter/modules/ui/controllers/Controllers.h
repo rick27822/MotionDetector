@@ -103,6 +103,9 @@ class SessionController : public QObject {
     bool historyReady() const { return m_historyReady; }
     const DemoSession *current() const;
     AnalysisViewData analysis() const;
+    bool scoreCurrent(const QJsonObject &rule);
+    QJsonObject scoringRule() const;
+    bool exportScores(const QString &path);
     qint64 position() const {
         return m_position;
     }
@@ -147,6 +150,7 @@ class SessionController : public QObject {
   signals:
     void archiveImported(const QString &id);
     void exportFinished(const QString &path, bool success);
+    void scoringFinished(const QString &id, bool success);
     void positionChanged(qint64, qint64);
     void playbackChanged(bool);
     void feedback(const QString &, bool);

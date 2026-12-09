@@ -94,6 +94,7 @@ void ChartView::paintEvent(QPaintEvent *) {
                       : m_second == core::JointAngle::Trunk ? Orange
                                                             : QColor("#77777D"),
                       2, series == 0 ? Qt::SolidLine : Qt::DashLine));
+        p.setBrush(Qt::NoBrush);
         p.drawPath(path);
         // moveTo alone has no visible stroke; sparse/isolated observations must
         // remain visible even when no pair can be connected.

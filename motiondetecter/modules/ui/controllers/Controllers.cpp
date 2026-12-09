@@ -5,6 +5,7 @@
 #include "../../../../modules/analysis/FullPoseAdapter.h"
 #include "../../../../modules/analysis/ConfigStore.h"
 #include "../../../../modules/analysis/SessionObservations.h"
+#include "../../../../modules/analysis/ActionScoring.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -335,6 +336,11 @@ SessionController::SessionController(AppState *s, QString d, QObject *p)
         emit exportFinished(path, error.isEmpty());
         emit feedback(error.isEmpty() ? "文件已导出：" + path : "导出失败：" + error, error.isEmpty());
     });
+    connect(m_data,&SessionDataService::scored,this,[this](const QString &id,quint64 request,const QJsonObject &document,const QString &error) {
+        if(error.isEmpty())acceptDocument(document,request==m_selectionRequest);
+        emit feedback(error.isEmpty()?"工程评分已计算并保存；可查看逐次明细和导出报告。":"评分失败："+error,error.isEmpty());
+        emit scoringFinished(id,error.isEmpty());
+    });
     QTimer::singleShot(0, m_data, &SessionDataService::list);
     QVector<core::AngleSample> samples;
     if (!PoseSampleReader::readSeries(":/fixtures/series.jsonl", samples, m_loadError))
@@ -516,9 +522,52 @@ AnalysisViewData SessionController::analysis() const {
         a.repetitions = m["repCount"].toInteger(); a.grade = m["grade"].toString("未评分");
         a.ruleVersion = m["ruleVersion"].toString();
         if (!a.valid) a.error = "当前会话没有足够的有效左膝角度";
+        a.scoring=m["scoring"].toObject();
+        if(!a.scoring.isEmpty()) {
+            a.scoreAvailable=a.scoring["total"].isDouble();a.scorePercent=a.scoring["total"].toDouble();
+            a.grade=a.scoring["grade"].toString();
+            a.repetitions=a.scoring["completeCycles"].toInteger();
+        }
         return a;
     }
-    return s ? m_analysis->analyze(s->samples) : AnalysisViewData{};
+    auto a=s ? m_analysis->analyze(s->samples) : AnalysisViewData{};
+    if(s) {
+        a.scoring=s->document["metrics"].toObject()["scoring"].toObject();
+        if(!a.scoring.isEmpty()) { a.scoreAvailable=a.scoring["total"].isDouble();a.scorePercent=a.scoring["total"].toDouble();a.grade=a.scoring["grade"].toString(); }
+    }
+    return a;
+}
+QJsonObject SessionController::scoringRule() const {
+    const auto session=current();
+    return session && session->document.contains("actionScoringRule") ? session->document["actionScoringRule"].toObject() : motion::defaultActionScoringRule();
+}
+bool SessionController::scoreCurrent(const QJsonObject &rule) {
+    const auto session=current();
+    if(!session || !session->loaded || m_state->captureRecording) { emit feedback("请先选择已加载的会话并结束录像。",false);return false; }
+    QJsonObject normalized;const auto checked=motion::normalizeActionScoringRule(rule,normalized);
+    if(!checked.ok()) { emit feedback(checked.message,false);return false; }
+    if(session->archived) { m_data->score(session->id,normalized,++m_selectionRequest);emit feedback("正在计算逐次工程评分…",true);return true; }
+    QJsonObject document=session->document;QJsonArray frames;
+    for(int i=0;i<session->samples.size();++i) {
+        const auto &sample=session->samples[i];QJsonObject angles;
+        static const char *keys[]={"leftKnee","rightKnee","leftHip","rightHip","trunk","leftElbow","rightElbow","leftShoulder","rightShoulder","neck","leftAnkle","rightAnkle"};
+        for(int j=0;j<core::kAngleCount;++j)if(sample.hasAngle(static_cast<core::JointAngle>(j)))angles[QLatin1String(keys[j])]=sample.deg[j];
+        frames.append(QJsonObject{{"sourceFrameId",i},{"timestampMs",sample.t},{"pts",sample.t*90},{"anglesDeg",angles}});
+    }
+    document["frames"]=frames;document["poses"]=QJsonArray();document["sourceSessionId"]=session->id;
+    document["timeBase"]=QJsonArray{1,90000};document["sourceKind"]=session->synthetic?"synthetic":"external-unverified";
+    QJsonObject score;const auto result=motion::calculateActionScores(document,normalized,score);
+    if(!result.ok()) { emit feedback(result.message,false);return false; }
+    const auto id=session->id;
+    for(auto &s:m_state->sessions)if(s.id==id) {
+        s.document["actionScoringRule"]=normalized;auto metrics=s.document["metrics"].toObject();metrics["scoring"]=score;s.document["metrics"]=metrics;break;
+    }
+    emit m_state->sessionChanged();emit scoringFinished(id,true);emit feedback("工程评分已计算；此临时会话的评分仅在本次运行保留。",true);return true;
+}
+bool SessionController::exportScores(const QString &path) {
+    const auto session=current();if(!session || path.isEmpty())return false;
+    if(!session->archived) { emit feedback("临时会话请导出HTML报告查看逐次评分；评分CSV适用于归档录像。",false);return false; }
+    m_data->exportFile(session->id,path,"scores-csv");return true;
 }
 bool SessionController::importAngles(const QString &path) {
     QString error;
@@ -598,7 +647,7 @@ bool SessionController::exportSample(const QString &path, bool csv) {
             "<title>motionDetecter 离线指标摘要</title><style>body{font:16px sans-serif;max-width:800px;"
             "margin:50px auto;line-height:1.8}td{padding:6px 24px}.note{background:#fff0d9;padding:16px}"
             "</style><h1>motionDetecter · 离线指标摘要</h1><p class='note'>数据：%1。指标由陈艺夫离线算法计算；"
-            "评分规则尚未启用。本摘要由UI导出，正式报告服务仍待接入。</p><h2>%2</h2><p>会话：%3 · 采样点：%4</p>")
+            "评分为可配置的工程试验参考。本摘要由UI导出。</p><h2>%2</h2><p>会话：%3 · 采样点：%4</p>")
             .arg(s->synthetic ? "合成样例，不用于真人评估" : "外部文件，来源未核验",
                  s->name.toHtmlEscaped(),s->id.toHtmlEscaped()).arg(s->samples.size());
         html+="<table>";
@@ -609,7 +658,7 @@ bool SessionController::exportSample(const QString &path, bool csv) {
             {"完整动作次数",a.valid ? QString::number(a.repetitions) : "不可用"},
             {"综合评分",a.scoreAvailable ? numeric(true,a.scorePercent,"/100") : "未评分"}};
         for (const auto &row:rows) html+="<tr><td>"+row.first+"</td><td>"+row.second+"</td></tr>";
-        html+="</table><p>算法规则版本："+a.ruleVersion.toHtmlEscaped()+"</p></html>";
+        html+="</table><p>算法规则版本："+a.ruleVersion.toHtmlEscaped()+"</p>"+motion::actionScoringHtml(a.scoring)+"</html>";
         data = html.toUtf8();
     }
     QSaveFile file(path);

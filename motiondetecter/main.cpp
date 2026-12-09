@@ -2,6 +2,7 @@
 #include "modules/ui/pages/PlaybackPage.h"
 #include "modules/ui/pages/RealtimePage.h"
 #include "modules/ui/theme/Theme.h"
+#include "../modules/analysis/ActionScoring.h"
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QDir>
@@ -20,7 +21,7 @@ int main(int argc, char *argv[]) {
     // Keep the existing settings location when changing the displayed product name.
     QCoreApplication::setApplicationName("PoseLab-UI");
     QGuiApplication::setApplicationDisplayName("motionDetecter");
-    QCoreApplication::setApplicationVersion("0.5.2");
+    QCoreApplication::setApplicationVersion("0.6.0");
     ui::applyTheme(app);
     QCommandLineParser parser;
     parser.setApplicationDescription("motionDetecter · 相机、MP4 录制回放与 YOLOv8-pose 姿态；模型和运行库需配置");
@@ -40,9 +41,14 @@ int main(int argc, char *argv[]) {
     parser.addOption({"recording", "在 P4 打开本地视频或程序录像", "file"});
     parser.addOption({"verify-recording", "验收模式：归档录像、导出报告并退出（来源未核验）", "file"});
     parser.addOption({"verify-output", "录像验收输出目录，需与verify-recording一起使用", "directory"});
+    parser.addOption({"score-view", "录像验收时计算工程评分：side/oblique/front", "view"});
     parser.addOption({"video-input", "在P1打开本地视频进行识别", "file"});
     parser.addOption({"start-onnx", "本地视频出帧后启动已配置的真实ONNX模型"});
     parser.process(app);
+    if(parser.isSet("score-view") && (!parser.isSet("verify-recording") ||
+       !QStringList{"side","oblique","front"}.contains(parser.value("score-view")))) {
+        std::fprintf(stderr,"--score-view 需搭配 --verify-recording，视角为 side/oblique/front\n");return 2;
+    }
     if ((parser.isSet("start-onnx") && !parser.isSet("video-input")) ||
         (parser.isSet("video-input") && (parser.isSet("capture") || parser.isSet("export-samples") ||
           parser.isSet("verify-recording") || parser.isSet("replay") || parser.isSet("recording")))) {
@@ -91,7 +97,7 @@ int main(int argc, char *argv[]) {
         QObject::connect(w.sessions(), &ui::SessionController::exportFinished, &app,
                          [&, output, count](const QString &, bool ok) {
             if (!ok) { app.exit(2); return; }
-            if (++*count != 3) return;
+            if (++*count != (parser.isSet("score-view") ? 4 : 3)) return;
             const auto session = w.sessions()->current();
             if (!session || !session->archived) { app.exit(2); return; }
             const auto document = session->document;
@@ -113,10 +119,20 @@ int main(int argc, char *argv[]) {
                         qPrintable(session->id), static_cast<long long>(session->samples.size()));
             app.quit();
         });
-        QObject::connect(w.sessions(), &ui::SessionController::archiveImported, &app, [&, output](const QString &) {
+        auto exportCurrent=[&,output] {
             w.sessions()->exportSample(QDir(output).filePath("angles.csv"), true);
             w.sessions()->exportSample(QDir(output).filePath("report.html"), false);
             w.sessions()->exportReport(QDir(output).filePath("report.md"), "markdown");
+            if(parser.isSet("score-view"))w.sessions()->exportScores(QDir(output).filePath("scores.csv"));
+        };
+        QObject::connect(w.sessions(), &ui::SessionController::archiveImported, &app, [&,exportCurrent](const QString &) {
+            if(parser.isSet("score-view")) {
+                auto rule=motion::defaultActionScoringRule();rule["view"]=parser.value("score-view");
+                if(!w.sessions()->scoreCurrent(rule))app.exit(2);
+            } else exportCurrent();
+        });
+        QObject::connect(w.sessions(),&ui::SessionController::scoringFinished,&app,[&,exportCurrent](const QString &,bool ok) {
+            if(parser.isSet("score-view")) {if(ok)exportCurrent();else app.exit(2);}
         });
         QTimer::singleShot(20000, &app, [&] { std::fprintf(stderr, "录像验收超时\n"); app.exit(2); });
         w.sessions()->importRecording(parser.value("verify-recording"));

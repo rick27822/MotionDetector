@@ -28,7 +28,9 @@ public:
     StoreResult importRecording(const QString& directory,const QJsonArray& fullPoses,
                                 const QJsonObject& context);
     StoreResult analyzeSession(const QString& id,const QJsonObject& rule,QJsonObject& out);
+    StoreResult scoreSession(const QString& id,const QJsonObject& rule,QJsonObject& out);
     StoreResult exportCsv(const QString& id,const QString& path) const;
+    StoreResult exportScoresCsv(const QString& id,const QString& path) const;
     StoreResult exportReport(const QString& id,const QString& path,const QString& format) const;
     static StoreResult validate(const QJsonObject& document);
 };

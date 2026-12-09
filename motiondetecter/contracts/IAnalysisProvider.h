@@ -7,6 +7,7 @@ struct AnalysisViewData {
     quint64 repetitions = 0;
     double maximum = 0, rom = 0, peakSpeed = 0, symmetryPercent = 0, scorePercent = 0;
     QString grade, error, ruleVersion;
+    QJsonObject scoring;
 };
 class IAnalysisProvider {
   public:

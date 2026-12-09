@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(motiondetecter VERSION 0.5.2 LANGUAGES CXX)
+project(motiondetecter VERSION 0.6.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 find_package(Qt6 6.5 REQUIRED COMPONENTS Core Gui Widgets Network Sql)
@@ -20,7 +20,7 @@ target_include_directories(motion_offline PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/.
 target_link_libraries(motion_offline PUBLIC Qt6::Core Qt6::Gui)
 add_library(motion_data STATIC
     ../modules/analysis/ConfigStore.cpp ../modules/analysis/SessionStore.cpp
-    ../modules/analysis/SessionAnalysis.cpp ../modules/analysis/SessionExport.cpp)
+    ../modules/analysis/SessionAnalysis.cpp ../modules/analysis/SessionExport.cpp ../modules/analysis/ActionScoring.cpp)
 # Compile the upstream types privately; never inject its core/types.h into UI consumers.
 target_include_directories(motion_data PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/..")
 target_link_libraries(motion_data PUBLIC Qt6::Core Qt6::Sql)

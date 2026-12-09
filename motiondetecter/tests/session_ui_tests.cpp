@@ -2,6 +2,7 @@
 #include "modules/ui/adapters/SessionDataService.h"
 #include "modules/ui/pages/PlaybackPage.h"
 #include "modules/ui/pages/RealtimePage.h"
+#include "modules/ui/pages/AnalysisPage.h"
 #include "modules/ui/widgets/VideoView.h"
 #include "modules/ui/theme/Theme.h"
 #include "modules/pose/PoseResources.h"
@@ -19,6 +20,10 @@
 #include <QSlider>
 #include <QTemporaryDir>
 #include <QtTest>
+#include "../../modules/analysis/SessionStore.h"
+#include "../../modules/analysis/ActionScoring.h"
+#include "../../examples/data_fixture.h"
+#include <QTableWidget>
 using namespace ui;
 class SessionUiTests : public QObject {
     Q_OBJECT
@@ -36,6 +41,46 @@ class SessionUiTests : public QObject {
     }
 private slots:
     void initTestCase() { applyTheme(*qApp); }
+    void actionScoringPersistsAndReopensWithCycleTable() {
+        QTemporaryDir directory;
+        {
+            motion::SessionStore store(directory.path());auto document=syntheticSession("ui-score");
+            // This test exercises scoring/persistence; the existing recording
+            // fixture supplies a decodable video for the review navigation.
+            document["videoPath"]=QFileInfo(fixture()).dir().filePath("video.mp4");
+            QVERIFY(store.saveSession(document).ok());
+        }
+        {
+            MainWindow w(directory.path());w.show();w.navigate(PageId::Analysis);
+            QTRY_VERIFY(w.sessions()->current() && w.sessions()->current()->id=="ui-score");
+            QSignalSpy scored(w.sessions(),&SessionController::scoringFinished);
+            auto rule=motion::defaultActionScoringRule();rule["view"]="side";
+            QVERIFY(w.sessions()->scoreCurrent(rule));
+            QTRY_COMPARE_WITH_TIMEOUT(scored.size(),1,5000);QVERIFY(scored.first()[1].toBool());
+            const auto score=w.sessions()->analysis();QVERIFY(score.scoreAvailable);QVERIFY(qAbs(score.scorePercent-94.4444444444)<1e-6);
+            auto table=w.findChild<QTableWidget *>("cycleScores");QCOMPARE(table->rowCount(),1);
+            QVERIFY(table->item(0,5)->text().startsWith("94.4"));
+            QApplication::processEvents();
+            const auto analysis=w.findChild<AnalysisPage *>();const auto scoreCsv=w.findChild<QPushButton *>("exportScoresCsv");
+            QVERIFY(analysis->rect().contains(scoreCsv->mapTo(analysis,QPoint(0,scoreCsv->height()-1))));
+            QSignalSpy exports(w.sessions(),&SessionController::exportFinished);
+            QVERIFY(w.sessions()->exportScores(directory.filePath("scores.csv")));
+            QVERIFY(w.sessions()->exportSample(directory.filePath("scores.html"),false));
+            QTRY_COMPARE_WITH_TIMEOUT(exports.size(),2,5000);
+            QVERIFY(read(directory.filePath("scores.html")).contains("squat-trial-v0.2"));
+            const auto evidence=qEnvironmentVariable("POSELAB_EVIDENCE_DIR");
+            if(!evidence.isEmpty()) {w.findChild<QLabel *>("feedbackToast")->hide();w.grab().save(evidence+"/action-scoring-side.png");}
+            table->cellDoubleClicked(0,0);QCOMPARE(w.currentPage(),PageId::Playback);
+            rule["targetRomDeg"]=160;QVERIFY(w.sessions()->scoreCurrent(rule));
+            QTRY_COMPARE_WITH_TIMEOUT(scored.size(),2,5000);
+            QCOMPARE(w.sessions()->current()->document["scoringHistory"].toArray().size(),1);
+            w.close();
+        }
+        MainWindow restarted(directory.path());
+        QTRY_VERIFY(restarted.sessions()->current() && restarted.sessions()->current()->id=="ui-score");
+        QVERIFY(restarted.sessions()->analysis().scoreAvailable);
+        QCOMPARE(restarted.sessions()->scoringRule()["targetRomDeg"].toDouble(),160.0);
+    }
     void realOnnxBackendImageAndMissingPerson() {
         const auto path=qEnvironmentVariable("POSELAB_REAL_IMAGE");
         if (path.isEmpty()) QSKIP("Requires downloaded public image and real resources");
@@ -339,7 +384,8 @@ private slots:
         page->findChild<QComboBox *>("playbackRate")->setCurrentIndex(3);
         const auto at = page->chart->position(); QTest::qWait(120); QCOMPARE(page->chart->position(), at);
         w.navigate(PageId::Analysis);
-        QVERIFY(w.findChild<QLabel *>("analysisScoreNote")->text().contains("尚未启用"));
+        QVERIFY(w.findChild<QLabel *>("analysisScoreNote")->text().contains("尚未计算"));
+        QVERIFY(!c->analysis().scoreAvailable);
         const auto evidence = qEnvironmentVariable("POSELAB_EVIDENCE_DIR");
         if (!evidence.isEmpty()) {
             QDir().mkpath(evidence);

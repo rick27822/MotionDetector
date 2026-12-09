@@ -106,9 +106,16 @@ void SessionDataService::importRecording(const QString &path, const QJsonArray &
 void SessionDataService::exportFile(const QString &id, const QString &path, const QString &format) {
     QMetaObject::invokeMethod(m_worker, [this, id, path, format] {
         motion::SessionStore store(m_directory);
-        const auto result = format == "csv" ? store.exportCsv(id, path)
+        const auto result = format == "scores-csv" ? store.exportScoresCsv(id,path) : format == "csv" ? store.exportCsv(id, path)
                                              : store.exportReport(id, path, format);
         emit exported(id, path, result.ok() ? QString() : result.message);
     }, Qt::QueuedConnection);
+}
+void SessionDataService::score(const QString &id,const QJsonObject &rule,quint64 request) {
+    QMetaObject::invokeMethod(m_worker,[this,id,rule,request] {
+        motion::SessionStore store(m_directory);QJsonObject document;
+        const auto result=store.scoreSession(id,rule,document);
+        emit scored(id,request,document,result.ok()?QString():result.message);
+    },Qt::QueuedConnection);
 }
 }

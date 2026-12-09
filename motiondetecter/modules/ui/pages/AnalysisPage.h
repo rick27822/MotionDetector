@@ -4,11 +4,14 @@
 #include "modules/ui/widgets/ChartView.h"
 #include "modules/ui/widgets/Controls.h"
 #include <QComboBox>
+#include <QTableWidget>
 namespace ui {
 class AnalysisPage : public QWidget {
     Q_OBJECT
   public:
     AnalysisPage(AppState *, SessionController *, QWidget *parent = nullptr);
+  signals:
+    void reviewCycleRequested(qint64 videoMs);
 
   private:
     AppState *m_state;
@@ -19,8 +22,10 @@ class AnalysisPage : public QWidget {
     QComboBox *m_sessionChoice;
     ScoreRing *m_ring;
     ChartView *m_chart;
-    QPushButton *m_csv, *m_report;
+    QPushButton *m_csv, *m_report, *m_scoreSettings, *m_scoreCsv;
+    QTableWidget *m_cycleScores;
     void refresh();
     void exportFile(bool csv);
+    void configureScoring();
 };
 } // namespace ui

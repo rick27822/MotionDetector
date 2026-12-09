@@ -1,0 +1,21 @@
+{
+  "version": "squat-trial-v0.2",
+  "experimental": true,
+  "view": "unconfirmed",
+  "targetRomDeg": 90,
+  "symmetryGood": 0.1,
+  "symmetryBad": 0.3,
+  "trunkGoodDeg": 10,
+  "trunkBadDeg": 45,
+  "romWeight": 50,
+  "symmetryWeight": 30,
+  "trunkWeight": 20,
+  "gradeA": 80,
+  "gradeB": 60,
+  "standingDeg": 160,
+  "bottomDeg": 120,
+  "minCycleMs": 500,
+  "maxGapMs": 500,
+  "frontStandingRatio": 0.85,
+  "frontBottomRatio": 0.6
+}

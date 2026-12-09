@@ -22,6 +22,9 @@
 #include <QTemporaryDir>
 #include <QtTest>
 #include <thread>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QTableWidget>
 #include <limits>
 using namespace ui;
 class PreviewPaintCounter : public QObject {
@@ -889,6 +892,37 @@ class UiTests : public QObject {
         chart.setSamples(samples,{false,true,false,true,false});
         QVERIFY(!connected());
     }
+    void scoringDialogValidatesParametersAndScoresSelectedSample() {
+        QTemporaryDir dir;MainWindow w(dir.path());w.show();w.navigate(PageId::Analysis);
+        bool visited=false,rejectedInvalid=false;
+        QTimer::singleShot(100,[&] {
+            auto dialog=w.findChild<QDialog *>("scoringSettingsDialog");
+            if(!dialog)return;
+            visited=true;
+            auto view=dialog->findChild<QComboBox *>("scoringView");
+            auto bad=dialog->findChild<QDoubleSpinBox *>("score_symmetryBad");
+            auto buttons=dialog->findChild<QDialogButtonBox *>();
+            view->setCurrentIndex(view->findData("side"));bad->setValue(5);
+            buttons->button(QDialogButtonBox::Ok)->click();
+            rejectedInvalid=dialog->isVisible() && !dialog->findChild<QLabel *>("scoringRuleError")->text().isEmpty();
+            bad->setValue(30);buttons->button(QDialogButtonBox::Ok)->click();
+        });
+        w.findChild<QPushButton *>("configureActionScoring")->click();
+        QVERIFY(visited);QVERIFY(rejectedInvalid);
+        QCOMPARE(w.sessions()->scoringRule()["view"].toString(),QString("side"));
+        QVERIFY(!w.sessions()->analysis().scoring.isEmpty());
+        QVERIFY(w.findChild<QTableWidget *>("cycleScores")->rowCount()>0);
+    }
+    void chartDoesNotFillBetweenAngleSamples() {
+        ChartView chart;chart.resize(500,240);chart.setSecondChannel(core::JointAngle::Trunk);chart.show();
+        QVector<core::AngleSample> samples(3);
+        for(int i=0;i<3;++i) {samples[i].t=i*200;samples[i].deg[0]=170;samples[i].deg[4]=i==1?90:0;
+            samples[i].valid=core::angleBit(core::JointAngle::LeftKnee)|core::angleBit(core::JointAngle::Trunk);}
+        chart.setSamples(samples);
+        const auto image=chart.grab().toImage();
+        const auto inside=image.pixelColor(262,170);
+        QVERIFY2(!(inside.red()<80 && inside.green()>140 && inside.blue()>150),"A curve must not inherit the point brush and fill its polygon");
+    }
     void realtimeInvalidPoseAndDuplicateDoNotCount() {
         QTemporaryDir dir;
         MainWindow w(dir.path());
@@ -1089,7 +1123,8 @@ class UiTests : public QObject {
         QCOMPARE(sessions->analysis().rom,80.);
         w.navigate(PageId::Analysis);
         QCOMPARE(w.findChild<QLabel *>("analysisMetric0")->text(),QString("170°"));
-        QVERIFY(w.findChild<QLabel *>("analysisScoreNote")->text().contains("尚未启用"));
+        QVERIFY(w.findChild<QLabel *>("analysisScoreNote")->text().contains("尚未计算"));
+        QVERIFY(!sessions->analysis().scoreAvailable);
         snapshot(w,"offline-external-analysis");
         const auto imported=w.state()->sessionId;
         QVERIFY(!sessions->importAngles(dir.filePath("missing.jsonl")));

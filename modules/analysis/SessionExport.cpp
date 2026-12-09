@@ -1,5 +1,6 @@
 #include "SessionStore.h"
 #include "SessionObservations.h"
+#include "ActionScoring.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
@@ -89,6 +90,10 @@ StoreResult SessionStore::exportReport(const QString& id,const QString& path,con
     if(format!="html" && format!="markdown") return {StoreStatus::UnsupportedFormat,"本版本支持HTML和Markdown，未实现PDF"};
     QJsonObject d; auto loaded=loadSession(id,d); if(!loaded.ok()) return loaded;
     const auto m=d["metrics"].toObject();
+    const auto scoring=m["scoring"].toObject();
+    const int complete=scoring.isEmpty()?m["repCount"].toInt():scoring["completeCycles"].toInt();
+    const auto displayedGrade=scoring.isEmpty()?m["grade"].toString():scoring["grade"].toString();
+    const auto displayedScore=scoring.isEmpty()?metric(m,"qualityScore"):metric(scoring,"total");
     QString content;
     if(format=="html") {
         content="<!doctype html><html lang='zh-CN'><meta charset='utf-8'><title>动作分析报告</title>"
@@ -98,22 +103,45 @@ StoreResult SessionStore::exportReport(const QString& id,const QString& path,con
             "<p>本报告描述输入数据。工程评分未经过真人标注验证，来源为synthetic或external-unverified时不能作为真人识别验收证据。</p><table>";
         if(m["ambiguousTimeFrames"].toInt()>0)
             content+="<caption>同一采集毫秒内的帧组按缺失处理，避免虚假角速度或计次；原始帧保留于CSV。</caption>";
-        for(const auto& row:QList<QPair<QString,QString>>{{"完整次数",QString::number(m["repCount"].toInt())},
+        for(const auto& row:QList<QPair<QString,QString>>{{"完整次数",QString::number(complete)},
             {"最大左膝角",metric(m,"maximum","°")},{"左膝ROM",metric(m,"rom","°")},
             {"峰值角速度",metric(m,"peakSpeed","°/s")},{"双膝ROM对称性（0–1）",metric(m,"symmetry")},
-            {"质量分（0–10）",metric(m,"qualityScore")},{"等级",m["grade"].toString()}})
+            {scoring.isEmpty()?"旧试验质量分（0–10）":"工程总分（0–100）",displayedScore},{"等级",displayedGrade}})
             content+="<tr><td>"+row.first.toHtmlEscaped()+"</td><td>"+row.second.toHtmlEscaped()+"</td></tr>";
-        content+="</table>"+curveSvg(d)+"<p>建议：先核对有效采样与完整动作周期。未启用团队确认规则时不输出蹲深或动作质量结论。</p></html>";
+        content+="</table>"+curveSvg(d)+actionScoringHtml(m["scoring"].toObject())+"<p>建议：先核对有效采样、拍摄视角与完整动作周期。</p></html>";
     } else {
         // Escape raw names/IDs as HTML entities so Markdown renderers cannot interpret injected markup.
         content="# 动作分析报告\n\n会话："+id.toHtmlEscaped()+"\n\n来源："+d["sourceKind"].toString().toHtmlEscaped()+
-            "\n\n完整次数："+QString::number(m["repCount"].toInt())+"\n\n左膝ROM："+metric(m,"rom","°")+
-            "\n\n峰值角速度："+metric(m,"peakSpeed","°/s")+"\n\n质量分："+metric(m,"qualityScore")+
-            "\n\n等级："+m["grade"].toString().toHtmlEscaped()+"\n\n规则版本："+m["ruleVersion"].toString().toHtmlEscaped()+
+            "\n\n完整次数："+QString::number(complete)+"\n\n左膝ROM："+metric(m,"rom","°")+
+            "\n\n峰值角速度："+metric(m,"peakSpeed","°/s")+"\n\n评分："+displayedScore+
+            "\n\n等级："+displayedGrade.toHtmlEscaped()+"\n\n规则版本："+m["ruleVersion"].toString().toHtmlEscaped()+
             "\n\n工程评分未经真人标注验证；完整图表见HTML报告。\n";
         if(m["ambiguousTimeFrames"].toInt()>0)
             content+="\n同一采集毫秒内的帧组按缺失处理；原始帧保留于CSV。\n";
+        content+=actionScoringMarkdown(m["scoring"].toObject());
     }
     return writeFile(path,content.toUtf8(),d,directory_);
+}
+StoreResult SessionStore::exportScoresCsv(const QString& id,const QString& path) const {
+    QJsonObject document; const auto loaded=loadSession(id,document);if(!loaded.ok())return loaded;
+    const auto score=document["metrics"].toObject()["scoring"].toObject();
+    if(score.isEmpty())return {StoreStatus::InvalidData,"请先计算动作评分"};
+    QByteArray data="\xEF\xBB\xBF";
+    data+="row_type,session_id,source_kind,rule_version,rule_hash,view,cycle,start_video_ms,end_video_ms,left_rom_deg,right_rom_deg,rom_score,symmetry_score,trunk_score,total_100,grade,reasons,advice,rule_json\n";
+    auto row=[&](const QJsonObject &cycle,bool summary) {
+        QStringList cells={summary?"session":"cycle",csvText(id),csvText(document["sourceKind"].toString()),
+            csvText(score["version"].toString()),csvText(score["ruleHash"].toString()),csvText(score["view"].toString())};
+        for(const char* key:{"index","startVideoMs","endVideoMs","leftRom","rightRom","romScore","symmetryScore","trunkScore","total"}) {
+            const auto v=cycle[QLatin1String(key)];cells.append(v.isDouble()?QString::number(v.toDouble(),'f',6):QString());
+        }
+        cells<<csvText(cycle["grade"].toString());
+        QStringList reasons;for(const auto &v:cycle["reasons"].toArray())reasons<<v.toString();
+        cells<<csvText(reasons.join(";"));
+        QStringList advice;for(const auto &v:cycle["advice"].toArray())advice<<v.toString();cells<<csvText(advice.join(";"));
+        cells<<csvText(QString::fromUtf8(QJsonDocument(score["rule"].toObject()).toJson(QJsonDocument::Compact)));
+        data+=cells.join(',').toUtf8()+"\n";
+    };
+    row(score,true);for(const auto &v:score["cycles"].toArray())row(v.toObject(),false);
+    return writeFile(path,data,document,directory_);
 }
 }

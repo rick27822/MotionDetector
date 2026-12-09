@@ -237,7 +237,11 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
         navigate(PageId::Playback);
         playback->openRecording(path);
     });
-    m_pages->addWidget(new AnalysisPage(m_state, m_sessions));
+    auto analysis=new AnalysisPage(m_state,m_sessions);
+    m_pages->addWidget(analysis);
+    connect(analysis,&AnalysisPage::reviewCycleRequested,this,[this,playback](qint64 ms) {
+        navigate(PageId::Playback);playback->chart->seekRequested(ms);
+    });
     m_pages->addWidget(new SettingsPage(m_state, m_settings));
     right->addWidget(m_pages, 1);
     root->addLayout(right, 1);

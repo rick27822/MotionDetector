@@ -1,6 +1,7 @@
 #include "SessionStore.h"
 #include "AnalysisEngine.h"
 #include "SessionObservations.h"
+#include "ActionScoring.h"
 #include <QJsonArray>
 #include <QHash>
 namespace motion {
@@ -70,6 +71,12 @@ StoreResult calculateSessionMetrics(const QJsonObject& doc,const QJsonObject& ru
         {"unprocessedFrames",unprocessedFrames},
         {"analysisSamplingPolicy","observed poses; unsampled video frames skipped; invalid poses interrupt"},
         {"analysisTimePolicy","capture-ms; repeated-ms groups treated as missing"}};
+    if(doc.contains("actionScoringRule")) {
+        QJsonObject scoring;
+        const auto scored=calculateActionScores(doc,doc["actionScoringRule"].toObject(),scoring);
+        if(!scored.ok())return scored;
+        out["scoring"]=scoring;
+    }
     return {};
 }
 }

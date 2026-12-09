@@ -147,6 +147,7 @@ ScoreRing::ScoreRing(QWidget *parent) : QWidget(parent) {
 void ScoreRing::setScore(double s, const QString &g) {
     m_score = s;
     m_grade = g;
+    setAccessibleName(s<0 ? "动作评分：未评分" : QString("工程评分 %1 分，等级 %2").arg(s,0,'f',1).arg(g));
     update();
 }
 void ScoreRing::paintEvent(QPaintEvent *) {
@@ -166,7 +167,7 @@ void ScoreRing::paintEvent(QPaintEvent *) {
     p.setFont(f);
     p.setPen(Qt::white);
     p.drawText(r.adjusted(0, 17, 0, -25), Qt::AlignCenter,
-               m_score < 0 ? "—" : QString::number(m_score, 'f', 0));
+               m_score < 0 ? "—" : QString::number(m_score, 'f', 1));
     f.setPixelSize(12);
     f.setWeight(QFont::Normal);
     p.setFont(f);
