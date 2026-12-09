@@ -1,0 +1,8 @@
+PASS temporary test directory
+PASS SQLite schema initialized
+PASS missing leaves output intact
+PASS save complete pose and frame data
+PASS complete pose geometry timestamps and PTS round trip
+PASS known offline metrics
+PASS no unapproved score
+unsampled video frames do not interrupt observed squat or speed

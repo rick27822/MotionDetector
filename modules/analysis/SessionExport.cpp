@@ -1,4 +1,5 @@
 #include "SessionStore.h"
+#include "SessionObservations.h"
 #include <QDir>
 #include <QFileInfo>
 #include <QHash>
@@ -37,20 +38,30 @@ QString metric(const QJsonObject& m,const char* key,const QString& unit={}) {
     const auto v=m.value(QLatin1String(key)); return v.isDouble()?QString::number(v.toDouble(),'f',3)+unit:QString("暂无结果");
 }
 QString curveSvg(const QJsonObject& d) {
-    const auto frames=d["frames"].toArray(); const auto byId=posesById(d);
+    const auto frames=d["frames"].toArray();
+    const SessionObservations observations(d);
     const double maxPts=qMax(1.0,frames.last().toObject()["pts"].toDouble());
     QString svg="<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 800 260' role='img' aria-label='左膝角度随视频时间变化'><rect width='800' height='260' fill='#f6f6f6'/>";
     QString segment;
+    const auto base=d["timeBase"].toArray();
+    const double ticksToMs=1000*base[0].toDouble()/base[1].toDouble();
+    double previousPts=-1;
     auto flush=[&] { if(!segment.isEmpty()) { svg+="<polyline fill='none' stroke='#007d92' stroke-width='2' points='"+segment+"'/>"; segment.clear(); } };
     for(const auto& v:frames) {
-        const auto f=v.toObject(); const auto id=f["sourceFrameId"].toInteger();
-        const auto angles=byId.contains(id)?byId[id]["anglesDeg"].toObject():f["anglesDeg"].toObject();
+        const auto f=v.toObject();
+        const auto observation=observations.at(f);
+        if(!observation.observed) continue;
+        const auto angles=observation.angles;
         if(!angles["leftKnee"].isDouble()) { flush(); continue; }
-        segment+=QString::number(30+740*f["pts"].toDouble()/maxPts,'f',2)+","+
-                 QString::number(220-200*angles["leftKnee"].toDouble()/180,'f',2)+" ";
+        const double pts=f["pts"].toDouble();
+        if(previousPts>=0 && (pts-previousPts)*ticksToMs>500) flush();
+        const auto x=QString::number(30+740*pts/maxPts,'f',2);
+        const auto y=QString::number(220-200*angles["leftKnee"].toDouble()/180,'f',2);
+        segment+=x+","+y+" ";
+        svg+="<circle cx='"+x+"' cy='"+y+"' r='2' fill='#007d92'/>";
+        previousPts=pts;
     }
     flush();
-    const auto base=d["timeBase"].toArray();
     const double duration=frames.last().toObject()["pts"].toDouble()*base[0].toDouble()/base[1].toDouble();
     return svg+"<text x='30' y='250'>视频时间 0–"+QString::number(duration,'f',2)+" 秒；左膝 0–180°，缺失段不连线</text></svg>";
 }

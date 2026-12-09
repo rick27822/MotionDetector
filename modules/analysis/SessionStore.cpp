@@ -163,7 +163,14 @@ StoreResult SessionStore::loadSession(const QString& id,QJsonObject& out) const 
     QJsonParseError pe; const auto doc=QJsonDocument::fromJson(q.value(0).toString().toUtf8(),&pe);
     if(pe.error!=QJsonParseError::NoError || !doc.isObject()) return bad("存储的会话JSON损坏");
     const auto checked=validate(doc.object()); if(!checked.ok()) return checked;
-    out=doc.object(); return {};
+    auto document=doc.object();
+    QJsonObject metrics;
+    const auto analyzed=calculateSessionMetrics(document,document["analysisRule"].toObject(),metrics);
+    if(!analyzed.ok()) return analyzed;
+    // Refresh historical derived metrics without rewriting the original recording
+    // or database. All consumers (UI and exports) see the same sampling policy.
+    document["metrics"]=metrics;
+    out=document; return {};
 }
 StoreResult SessionStore::listSessions(QJsonArray& out) const {
     if(!ready_.ok()) return ready_;

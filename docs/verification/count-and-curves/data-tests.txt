@@ -1,0 +1,341 @@
+Start testing: Dec 09 19:57 CST
+----------------------------------------------------------
+1/7 Testing: analysis_mock_contract
+1/7 Test: analysis_mock_contract
+Command: "/Users/cherry/Desktop/project/motionDetecter/build-session-data/mock_tests"
+Directory: /Users/cherry/Desktop/project/motionDetecter/build-session-data
+"analysis_mock_contract" start time: Dec 09 19:57 CST
+Output:
+----------------------------------------------------------
+PASS empty input
+PASS fixed mock response is explicitly simulated
+PASS curve preserves sample values and time
+PASS duplicate timestamp
+PASS reversed timestamp
+PASS missing angles
+PASS NaN is not usable
+PASS hint states
+PASS save and metadata-only list
+PASS upsert and load sequence
+PASS unknown session
+PASS empty ID
+PASS config round trip
+PASS invalid config preserves previous state
+PASS reset defaults
+PASS new instance has no persisted sessions
+PASS exports never report false success
+17 checks passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"analysis_mock_contract" end time: Dec 09 19:57 CST
+"analysis_mock_contract" time elapsed: 00:00:00
+----------------------------------------------------------
+
+2/7 Testing: offline_analysis
+2/7 Test: offline_analysis
+Command: "/Users/cherry/Desktop/project/motionDetecter/build-session-data/analysis_tests"
+Directory: /Users/cherry/Desktop/project/motionDetecter/build-session-data
+"offline_analysis" start time: Dec 09 19:57 CST
+Output:
+----------------------------------------------------------
+PASS empty
+PASS constant
+PASS known extrema and ROM
+PASS irregular sample intervals
+PASS curve and measured flag
+PASS explicit unavailable scores
+PASS duplicate time
+PASS reversed time
+PASS negative time
+PASS out of range angle
+PASS NaN angle
+PASS no derivative over invalid sample
+PASS no derivative across long gap
+PASS one completed cycle
+PASS cycle ROM
+PASS two cycles
+PASS shallow movement
+PASS unfinished movement
+PASS must begin standing
+PASS too short cycle
+PASS missing sample resets cycle
+PASS invalid threshold config
+PASS no silent side switching
+PASS reject mixed sessions
+PASS one sample has no velocity
+PASS measured zero velocity is available
+PASS gap does not fabricate zero velocity
+PASS real hint is not demo state
+28 analysis checks passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"offline_analysis" end time: Dec 09 19:57 CST
+"offline_analysis" time elapsed: 00:00:00
+----------------------------------------------------------
+
+3/7 Testing: camera_time_contract
+3/7 Test: camera_time_contract
+Command: "/Users/cherry/Desktop/project/motionDetecter/build-session-data/camera_time_tests"
+Directory: /Users/cherry/Desktop/project/motionDetecter/build-session-data
+"camera_time_contract" start time: Dec 09 19:57 CST
+Output:
+----------------------------------------------------------
+PASS explicit start required
+PASS empty session rejected
+PASS origin and angle preservation
+PASS seconds to milliseconds with dropped frames
+PASS duplicate frame rejected
+PASS duplicate millisecond preserves output
+PASS clock reversal rejected
+PASS implicit session switch rejected
+PASS infinite timestamp
+PASS new session resets counters
+PASS timestamp overflow
+11 adapter checks passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"camera_time_contract" end time: Dec 09 19:57 CST
+"camera_time_contract" time elapsed: 00:00:00
+----------------------------------------------------------
+
+4/7 Testing: offline_quality_rules
+4/7 Test: offline_quality_rules
+Command: "/Users/cherry/Desktop/project/motionDetecter/build-session-data/quality_tests"
+Directory: /Users/cherry/Desktop/project/motionDetecter/build-session-data
+"offline_quality_rules" start time: Dec 09 19:57 CST
+Output:
+----------------------------------------------------------
+PASS equal bilateral ROM
+PASS default has no score
+PASS known ROM ratio
+PASS motionless right side is measured zero symmetry
+PASS missing right knee unavailable
+PASS static sequence has undefined ROM ratio
+PASS compare only matched valid frames
+PASS too few paired samples
+PASS known maximum score
+PASS grade and provenance
+PASS weighted score and grade B
+PASS bounded trunk penalty and grade C
+PASS missing trunk cannot fabricate score
+PASS NaN right knee blocks scoring
+PASS invalid trunk blocks scoring
+PASS incomplete cycle unscored
+PASS gap prevents score
+PASS require rule version
+PASS negative weight
+PASS zero divisor
+PASS invalid grade thresholds
+PASS nonfinite rule
+PASS large weights do not overflow scoring
+PASS grade A inclusive boundary
+PASS grade B inclusive boundary
+PASS standing bottom duration thresholds inclusive
+PASS 500ms gap permitted
+PASS invalid left knee blocks quality
+PASS overflowed weight sum rejected
+PASS twelve completed cycles
+PASS cycle boundaries and extrema
+PASS cycle boundaries and extrema
+PASS cycle boundaries and extrema
+PASS cycle boundaries and extrema
+PASS cycle boundaries and extrema
+PASS cycle boundaries and extrema
+PASS cycle boundaries and extrema
+PASS cycle boundaries and extrema
+PASS cycle boundaries and extrema
+PASS cycle boundaries and extrema
+PASS cycle boundaries and extrema
+PASS cycle boundaries and extrema
+PASS twelve-cycle score
+43 quality checks passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"offline_quality_rules" end time: Dec 09 19:57 CST
+"offline_quality_rules" time elapsed: 00:00:00
+----------------------------------------------------------
+
+5/7 Testing: realtime_action_hints
+5/7 Test: realtime_action_hints
+Command: "/Users/cherry/Desktop/project/motionDetecter/build-session-data/realtime_tests"
+Directory: /Users/cherry/Desktop/project/motionDetecter/build-session-data
+"realtime_action_hints" start time: Dec 09 19:57 CST
+Output:
+----------------------------------------------------------
+PASS adapter keeps external session capture time and frame identity
+PASS adapter preserves zero and invalid channel
+PASS undetected pose invalidates stale angles
+PASS initial wait
+PASS start at bottom not armed
+PASS standing arms cycle
+PASS descending cue
+PASS bottom cue
+PASS rising cue
+PASS completed once
+PASS poll does not repeat completion event
+PASS standing does not count again
+PASS 500ms still current
+PASS stale without new frame
+PASS stale cancels cycle
+PASS recover keeps prior count
+PASS shallow does not count
+PASS too short does not count
+PASS missing knee resets movement
+PASS missing cannot bridge into cycle
+PASS duplicate timestamp rejected
+PASS duplicate breaks cycle
+PASS reversed timestamp rejected
+PASS negative time rejected
+PASS nonfinite knee missing
+PASS duplicate known frame identity
+PASS unknown identity does not erase last known ID
+PASS invalid thresholds
+PASS invalid direction threshold
+PASS invalid clock
+PASS clock same timestamp permitted
+PASS small change holds direction
+PASS twelve streamed repetitions
+PASS streamed and offline counts agree
+PASS new session resets count and clock
+PASS explicit reset on disconnect
+PASS posture threshold disabled by default
+PASS optional trunk threshold
+PASS trunk equality boundary
+PASS missing trunk not good posture
+PASS count exact thresholds
+41 realtime checks passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"realtime_action_hints" end time: Dec 09 19:57 CST
+"realtime_action_hints" time elapsed: 00:00:00
+----------------------------------------------------------
+
+6/7 Testing: config_persistence
+6/7 Test: config_persistence
+Command: "/Users/cherry/Desktop/project/motionDetecter/build-session-data/config_tests"
+Directory: /Users/cherry/Desktop/project/motionDetecter/build-session-data
+"config_persistence" start time: Dec 09 19:57 CST
+Output:
+----------------------------------------------------------
+PASS temporary workspace
+PASS first load does not mutate output
+PASS first load does not create defaults on disk
+PASS default schema valid
+PASS partial first save creates complete defaults
+PASS load saved value
+PASS new instance restores exact settings
+PASS independent process restores config
+PASS UTF8 path and extension fields
+PASS second writer merges latest disk value
+PASS partial update preserves other sections and unknowns
+PASS out of range rejected
+PASS failed validation preserves original file
+PASS fractional frame rate rejected by proposed schema
+PASS unsupported model rejected
+PASS unknown keypoint bits rejected
+PASS zero threads rejected
+PASS wrong JSON type rejected
+PASS blank storage path rejected
+PASS required section cannot be erased
+PASS fixture holds writer lock
+PASS competing writer does not overwrite
+PASS corrupt JSON leaves caller output intact
+PASS ordinary save refuses corrupt file
+PASS normal reset refuses corruption
+PASS explicit recovery restores defaults
+PASS future schema detected
+PASS future config never silently downgraded
+PASS legal range boundaries and zero mask
+PASS normal reset persisted
+PASS oversized save preserves existing config
+PASS oversized input rejected
+PASS filesystem failure reports error without changing blocker
+PASS empty directory rejected
+34 config checks passed
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"config_persistence" end time: Dec 09 19:57 CST
+"config_persistence" time elapsed: 00:00:00
+----------------------------------------------------------
+
+7/7 Testing: session_storage_and_reports
+7/7 Test: session_storage_and_reports
+Command: "/Users/cherry/Desktop/project/motionDetecter/build-session-data/data_tests"
+Directory: /Users/cherry/Desktop/project/motionDetecter/build-session-data
+"session_storage_and_reports" start time: Dec 09 19:57 CST
+Output:
+----------------------------------------------------------
+PASS temporary test directory
+PASS SQLite schema initialized
+PASS missing leaves output intact
+PASS save complete pose and frame data
+PASS complete pose geometry timestamps and PTS round trip
+PASS known offline metrics
+PASS no unapproved score
+PASS unsampled video frames do not interrupt observed squat or speed
+PASS save sparse observations with full video frame index
+PASS old metrics fixture opens
+PASS simulate old persisted metrics
+PASS historical sparse recordings recompute metrics when loaded
+PASS explicit missing pose still interrupts sparse cycle
+PASS new process restores full history
+PASS metadata-only list
+PASS same identity updates without duplication
+PASS reject pose and frame timestamp mismatch
+PASS failed save preserves prior session
+PASS keypoints available flag must agree
+PASS undetected pose cannot retain angles
+PASS duplicate video index rejected
+PASS angle-only recording never fabricates skeleton
+PASS versioned engineering rule explicitly enabled
+PASS bad scoring rule rejected
+PASS failed analysis preserves previous result
+PASS disable rule removes prior score
+PASS matching frame numbers cannot cross capture sessions
+PASS missing full pose overrides stale index angles without bridging cycle
+PASS real CSV with BOM and every encoded frame
+PASS CSV capture time distinct from video PTS and source labeled
+PASS self-contained chart report with escaped names
+PASS report missing score not fabricated zero
+PASS Markdown report
+PASS PDF explicitly unsupported
+PASS export filesystem failure reported
+PASS cannot overwrite live database through export
+PASS imports actual upstream manifest and frame-index shape
+PASS recording and capture identities kept separate
+PASS export cannot overwrite source video
+PASS index count mismatch rejects import
+PASS thin adapter preserves full keypoints and valid zero
+PASS adapter clears stale detection validity
+PASS existing IDataManager has real save implementation
+PASS legacy load recomputes metrics
+PASS legacy metadata list
+PASS legacy config persistence maps keypoint mask
+PASS legacy CSV interface operational
+PASS legacy report interface operational
+PASS future schema fixture opens
+PASS future version fixture
+PASS future database not downgraded
+PASS corrupt database reported without overwrite
+52 data checks passed
+<end of output>
+Test time =   0.37 sec
+----------------------------------------------------------
+Test Passed.
+"session_storage_and_reports" end time: Dec 09 19:57 CST
+"session_storage_and_reports" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Dec 09 19:57 CST

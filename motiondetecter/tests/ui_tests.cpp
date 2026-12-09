@@ -811,7 +811,7 @@ class UiTests : public QObject {
         c->submitPose(livePose(1000, 90), token); // Pending callback from old generation.
         w.detection()->stop();
         QVERIFY(!c->active());
-        QCOMPARE(c->result().completedReps, std::uint64_t(0));
+        QCOMPARE(c->result().completedReps, std::uint64_t(1));
         QCOMPARE(ended.size(), 1);
         QCOMPARE(ended[0][1].toULongLong(), qulonglong(1));
         snapshot(w, "realtime-stopped");
@@ -826,7 +826,7 @@ class UiTests : public QObject {
         w.endRealtimeInput(restarted);
         QVERIFY(!c->active());
         QVERIFY(c->sessionId().isEmpty());
-        QCOMPARE(c->result().completedReps, std::uint64_t(0));
+        QCOMPARE(c->result().completedReps, std::uint64_t(1));
         QVERIFY(w.findChild<QLabel *>("realtimeHintText")->text().contains("断开"));
         snapshot(w, "realtime-disconnected");
         auto reconnected = w.beginRealtimeInput("重新绑定输入");
@@ -837,6 +837,57 @@ class UiTests : public QObject {
         QVERIFY(!c->pose().detected);
         completeRep(c, reconnected);
         QCOMPARE(c->result().completedReps, std::uint64_t(1));
+    }
+    void finishedInputKeepsCompletedCountUntilNextInput() {
+        QTemporaryDir dir; MainWindow w(dir.path());
+        const auto token=w.beginRealtimeInput("本地视频测试");
+        completeRep(w.realtime(),token);
+        QCOMPARE(w.realtime()->result().completedReps,std::uint64_t(1));
+        w.endRealtimeInput(token);
+        QVERIFY(!w.realtime()->active());
+        QVERIFY(!w.realtime()->pose().detected);
+        QCOMPARE(w.realtime()->result().completedReps,std::uint64_t(1));
+        QCOMPARE(w.findChild<QLabel *>("realtimeRepCount")->text(),QString("累计次数：1"));
+        w.beginRealtimeInput("下一个视频");
+        QCOMPARE(w.realtime()->result().completedReps,std::uint64_t(0));
+    }
+    void chartDrawsIsolatedAngleObservation() {
+        ChartView chart; chart.resize(500,240); chart.show();
+        core::AngleSample missing,observed;
+        observed.t=200; observed.valid=core::angleBit(core::JointAngle::LeftKnee);
+        observed.deg[0]=90;
+        chart.setSamples({missing,observed});
+        const auto picture=chart.grab().toImage().convertToFormat(QImage::Format_RGB32);
+        int cyanPixels=0;
+        for(int y=0;y<picture.height();++y) for(int x=0;x<picture.width();++x) {
+            const auto color=picture.pixelColor(x,y);
+            if(color.red()<80 && color.green()>140 && color.blue()>150) ++cyanPixels;
+        }
+        QVERIFY2(cyanPixels>3,"A single measured angle must render as a visible point");
+    }
+    void chartSkipsUnprocessedFramesButBreaksAtMissingDetection() {
+        ChartView chart; chart.resize(500,240); chart.show();
+        QVector<core::AngleSample> samples(5);
+        for(int i=0;i<samples.size();++i) samples[i].t=i*100;
+        for(int i:{1,3}) {
+            samples[i].valid=core::angleBit(core::JointAngle::LeftKnee);
+            samples[i].deg[0]=90;
+        }
+        auto connected=[&] {
+            const auto picture=chart.grab().toImage();
+            for(int y=114;y<=117;++y) for(int x=261;x<=264;++x) {
+                const auto c=picture.pixelColor(x,y);
+                if(c.red()<80 && c.green()>140 && c.blue()>150) return true;
+            }
+            return false;
+        };
+        chart.setSamples(samples,{false,true,false,true,false});
+        QVERIFY(connected());
+        chart.setSamples(samples,{false,true,true,true,false});
+        QVERIFY(!connected());
+        samples[3].t=900; samples[4].t=1000;
+        chart.setSamples(samples,{false,true,false,true,false});
+        QVERIFY(!connected());
     }
     void realtimeInvalidPoseAndDuplicateDoNotCount() {
         QTemporaryDir dir;

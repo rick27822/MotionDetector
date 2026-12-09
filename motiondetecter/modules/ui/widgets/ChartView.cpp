@@ -9,10 +9,12 @@ namespace ui {
 ChartView::ChartView(QWidget *p) : QWidget(p) {
     setMinimumHeight(155);
     setMouseTracking(true);
-    setAccessibleName("关节角度时间曲线，点击定位样例时间");
+    setAccessibleName("关节角度时间曲线，点击定位视频时间");
+    setToolTip("曲线按有效识别结果绘制；未识别到人体或数据中断时断开，孤立采样显示为点。");
 }
-void ChartView::setSamples(const QVector<core::AngleSample> &s) {
+void ChartView::setSamples(const QVector<core::AngleSample> &s, const QVector<bool> &observed) {
     m_samples = s;
+    m_observed = observed.size() == s.size() ? observed : QVector<bool>{};
     m_highlightedIndex = -1;
     update();
 }
@@ -35,7 +37,7 @@ void ChartView::paintEvent(QPaintEvent *) {
     f.setPixelSize(10);
     p.setFont(f);
     auto r = plotRect();
-    const double ymin = m_second == core::JointAngle::Trunk ? 0 : 60, ymax = 180;
+    const double ymin = 0, ymax = 180;
     auto y = [&](double v) { return r.bottom() - (v - ymin) / (ymax - ymin) * r.height(); };
     for (int i = 0; i < 5; i++) {
         double v = ymin + (ymax - ymin) * i / 4.;
@@ -45,9 +47,14 @@ void ChartView::paintEvent(QPaintEvent *) {
         p.drawText(QRectF(0, y(v) - 8, 30, 16), Qt::AlignRight | Qt::AlignVCenter,
                    QString::number(v, 'f', 0) + "°");
     }
-    if (m_samples.isEmpty()) {
+    const bool anyAngles = std::any_of(m_samples.cbegin(), m_samples.cend(), [this](const auto &s) {
+        return (s.hasAngle(core::JointAngle::LeftKnee) && std::isfinite(s.angle(core::JointAngle::LeftKnee))) ||
+               (s.hasAngle(m_second) && std::isfinite(s.angle(m_second)));
+    });
+    if (!anyAngles) {
         p.setPen(Muted);
-        p.drawText(r, Qt::AlignCenter, "暂无角度数据");
+        p.drawText(r, Qt::AlignCenter | Qt::TextWordWrap,
+                   m_samples.isEmpty() ? "暂无角度数据" : "该片段没有有效角度，请确认录制时已启用姿态识别");
         return;
     }
     qint64 end = qMax<qint64>(1, m_samples.last().t);
@@ -64,25 +71,34 @@ void ChartView::paintEvent(QPaintEvent *) {
         core::JointAngle channel = series == 0 ? core::JointAngle::LeftKnee : m_second;
         QPainterPath path;
         bool active = false;
-        // Fixtures are small. Retain all valid samples; gaps always start a new subpath.
-        for (const auto &s : m_samples) {
+        qint64 previousTime = -1;
+        QVector<QPointF> points;
+        for (int index = 0; index < m_samples.size(); ++index) {
+            if (!m_observed.isEmpty() && !m_observed[index]) continue;
+            const auto &s = m_samples[index];
             float v = s.angle(channel);
             if (!s.hasAngle(channel) || !std::isfinite(v)) {
                 active = false;
                 continue;
             }
             QPointF pt(x(s.t), y(v));
-            if (active)
+            if (active && s.t - previousTime <= 500)
                 path.lineTo(pt);
             else
                 path.moveTo(pt);
             active = true;
+            previousTime = s.t;
+            points.append(pt);
         }
         p.setPen(QPen(series == 0                           ? Cyan
                       : m_second == core::JointAngle::Trunk ? Orange
                                                             : QColor("#77777D"),
                       2, series == 0 ? Qt::SolidLine : Qt::DashLine));
         p.drawPath(path);
+        // moveTo alone has no visible stroke; sparse/isolated observations must
+        // remain visible even when no pair can be connected.
+        p.setBrush(p.pen().color());
+        for (const auto &point : points) p.drawEllipse(point, 1.5, 1.5);
     }
     qint64 clamped = qBound<qint64>(qint64(0), m_position, end);
     p.setPen(QPen(QColor("#8E550B"), 1, Qt::DashLine));

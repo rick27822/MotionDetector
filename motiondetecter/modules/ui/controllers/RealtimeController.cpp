@@ -80,6 +80,7 @@ void RealtimeController::synchronize() {
         m_poseTimestamp = -1;
         clearPose();
         m_result = {};
+        m_result.completedReps = oldCount;
         m_result.message = m_state->connected ? "检测已停止" : "设备已断开";
         emit sessionEnded(oldToken, oldCount);
         emit changed();

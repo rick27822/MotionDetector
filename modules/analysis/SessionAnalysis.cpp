@@ -1,5 +1,6 @@
 #include "SessionStore.h"
 #include "AnalysisEngine.h"
+#include "SessionObservations.h"
 #include <QJsonArray>
 #include <QHash>
 namespace motion {
@@ -24,32 +25,31 @@ StoreResult calculateSessionMetrics(const QJsonObject& doc,const QJsonObject& ru
             config.quality.gradeA=rule["gradeA"].toDouble(); config.quality.gradeB=rule["gradeB"].toDouble();
         }
     }
-    const auto frames=doc["frames"].toArray(),poses=doc["poses"].toArray();
-    QHash<qint64,QJsonObject> byId;
-    for(const auto& v:poses) { const auto p=v.toObject(); byId.insert(p["sourceFrameId"].toInteger(),p); }
+    const auto frames=doc["frames"].toArray();
+    const SessionObservations observations(doc);
+    QHash<qint64,int> timestampCounts;
+    for(const auto& v:frames) ++timestampCounts[v.toObject()["timestampMs"].toInteger()];
     std::vector<PoseResult> sequence;
-    int ambiguousTimeFrames=0;
+    int ambiguousTimeFrames=0, unprocessedFrames=0;
     const char* channels[]={"leftKnee","rightKnee","leftHip","rightHip","trunk","leftElbow","rightElbow"};
     for(const auto& v:frames) {
         const auto f=v.toObject(); PoseResult p;
         p.sessionId=doc["sourceSessionId"].toString().toStdString();
         p.frameId=f["sourceFrameId"].toInteger(); p.timestampMs=f["timestampMs"].toInteger();
-        // Full pose is authoritative, including detected=false and empty angles.
-        const auto id=f["sourceFrameId"].toInteger();
-        const auto angles=byId.contains(id) ? byId[id]["anglesDeg"].toObject() : f["anglesDeg"].toObject();
+        if(timestampCounts[p.timestampMs]>1) {
+            if(sequence.empty() || sequence.back().timestampMs!=p.timestampMs) {
+                p.frameId=-1;
+                sequence.push_back(p);
+                ambiguousTimeFrames+=timestampCounts[p.timestampMs];
+            }
+            continue;
+        }
+        const auto observation=observations.at(f);
+        if(!observation.observed) { ++unprocessedFrames; continue; }
+        const auto angles=observation.angles;
         AngleSample* fields[]={&p.leftKnee,&p.rightKnee,&p.leftHip,&p.rightHip,&p.trunk,&p.leftElbow,&p.rightElbow};
         for(int i=0;i<7;++i) { const auto a=angles.value(QLatin1String(channels[i])); fields[i]->valid=a.isDouble(); fields[i]->degrees=a.toDouble(); }
-        if(!sequence.empty() && sequence.back().timestampMs==p.timestampMs) {
-            // No ordering within a rounded millisecond can be inferred. Retain all
-            // source frames in storage/export, but invalidate the entire group for
-            // derivatives and cycle detection. Never manufacture a +1ms timestamp.
-            if(sequence.back().frameId>=0) ++ambiguousTimeFrames;
-            ++ambiguousTimeFrames;
-            auto& previous=sequence.back();
-            previous.frameId=-1;
-            previous.leftKnee.valid=previous.rightKnee.valid=previous.leftHip.valid=false;
-            previous.rightHip.valid=previous.trunk.valid=previous.leftElbow.valid=previous.rightElbow.valid=false;
-        } else sequence.push_back(p);
+        sequence.push_back(p);
     }
     const auto result=AnalysisEngine(config).analyze(sequence);
     if(result.result.status==Status::InvalidArgument) return {StoreStatus::InvalidData,QString::fromStdString(result.result.message)};
@@ -67,6 +67,8 @@ StoreResult calculateSessionMetrics(const QJsonObject& doc,const QJsonObject& ru
         {"qualityScore",m.qualityScoreAvailable?QJsonValue(m.qualityScore):QJsonValue()},
         {"cycles",cycles},{"engineeringRuleEnabled",config.quality.enabled},
         {"ambiguousTimeFrames",ambiguousTimeFrames},
+        {"unprocessedFrames",unprocessedFrames},
+        {"analysisSamplingPolicy","observed poses; unsampled video frames skipped; invalid poses interrupt"},
         {"analysisTimePolicy","capture-ms; repeated-ms groups treated as missing"}};
     return {};
 }

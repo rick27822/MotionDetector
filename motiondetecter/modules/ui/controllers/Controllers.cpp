@@ -4,6 +4,7 @@
 #include "modules/ui/adapters/SessionDataService.h"
 #include "../../../../modules/analysis/FullPoseAdapter.h"
 #include "../../../../modules/analysis/ConfigStore.h"
+#include "../../../../modules/analysis/SessionObservations.h"
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -665,14 +666,11 @@ void SessionController::acceptDocument(const QJsonObject &document, bool selecte
     session.archived = session.loaded = true; session.videoPath = document["videoPath"].toString();
     session.durationMs = qMax<qint64>(1, qRound64(end)); session.document = document;
     session.status = session.sourceLabel() + " · 已归档";
-    QHash<qint64, QJsonObject> poses;
-    for (const auto &v : document["poses"].toArray()) {
-        const auto p = v.toObject(); poses.insert(p["sourceFrameId"].toInteger(), p);
-    }
+    const motion::SessionObservations observations(document);
     for (const auto &v : frames) {
         const auto row = v.toObject();
-        const auto id = row["sourceFrameId"].toInteger();
-        const auto angles = poses.contains(id) ? poses[id]["anglesDeg"].toObject() : row["anglesDeg"].toObject();
+        const auto observation = observations.at(row);
+        const auto angles = observation.angles;
         core::AngleSample sample;
         sample.t = qRound64(row["pts"].toDouble()*base[0].toDouble()/base[1].toDouble()*1000);
         for (int i=0; i<core::kAngleCount; ++i) {
@@ -680,6 +678,7 @@ void SessionController::acceptDocument(const QJsonObject &document, bool selecte
             if (a.isDouble()) { sample.deg[i] = float(a.toDouble()); sample.valid |= 1u << i; }
         }
         session.samples.append(sample);
+        session.observedSamples.append(observation.observed);
     }
     bool replaced = false;
     for (auto &s : m_state->sessions) if (s.id == session.id) { s = session; replaced = true; break; }

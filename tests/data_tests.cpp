@@ -51,6 +51,45 @@ int main(int argc,char** argv) try {
     auto metrics=out["metrics"].toObject();
     check(metrics["repCount"].toInt()==1 && metrics["rom"].toDouble()==80 && metrics["peakSpeed"].toDouble()==250,"known offline metrics");
     check(metrics["qualityScore"].isNull() && metrics["grade"]==QJsonValue("未评分"),"no unapproved score");
+    auto sparse=syntheticSession("sparse-inference");
+    QJsonArray sparseFrames,sparsePoses;
+    const auto denseFrames=sparse["frames"].toArray(),densePoses=sparse["poses"].toArray();
+    for(int i=0;i<denseFrames.size();++i) {
+        auto frame=denseFrames[i].toObject(),pose=densePoses[i].toObject();
+        frame["sourceFrameId"]=10+i*3; pose["sourceFrameId"]=10+i*3;
+        sparseFrames.append(frame); sparsePoses.append(pose);
+        if(i+1<denseFrames.size()) for(int gap=1;gap<=2;++gap) {
+            auto skipped=frame; skipped["sourceFrameId"]=10+i*3+gap;
+            skipped["timestampMs"]=frame["timestampMs"].toInteger()+gap*60;
+            skipped["pts"]=frame["pts"].toInteger()+gap*5400;
+            skipped["anglesDeg"]=QJsonObject(); sparseFrames.append(skipped);
+        }
+    }
+    sparse["frames"]=sparseFrames; sparse["poses"]=sparsePoses;
+    QJsonObject sparseMetrics;
+    check(calculateSessionMetrics(sparse,{},sparseMetrics).ok() && sparseMetrics["repCount"].toInt()==1 &&
+          sparseMetrics["peakSpeed"].toDouble()==250,"unsampled video frames do not interrupt observed squat or speed");
+    const auto sparseRoot=temp.filePath("sparse-data"); SessionStore sparseStore(sparseRoot);
+    check(sparseStore.saveSession(sparse).ok(),"save sparse observations with full video frame index");
+    auto legacySparse=sparse;
+    legacySparse["metrics"]=QJsonObject{{"repCount",0}};
+    {
+        auto db=QSqlDatabase::addDatabase("QSQLITE","fixture-old-metrics");
+        db.setDatabaseName(QDir(sparseRoot).filePath("sessions.sqlite")); check(db.open(),"old metrics fixture opens");
+        {
+            QSqlQuery q(db); q.prepare("UPDATE sessions SET document=? WHERE id='sparse-inference'");
+            q.addBindValue(QString::fromUtf8(QJsonDocument(legacySparse).toJson(QJsonDocument::Compact)));
+            check(q.exec(),"simulate old persisted metrics");
+        }
+        db.close();
+    }
+    QSqlDatabase::removeDatabase("fixture-old-metrics");
+    check(sparseStore.loadSession("sparse-inference",out).ok() && out["metrics"].toObject()["repCount"].toInt()==1,
+          "historical sparse recordings recompute metrics when loaded");
+    auto sparseLost=sparse; auto lostPoses=sparseLost["poses"].toArray();
+    auto lost=lostPoses[2].toObject(); lost["anglesDeg"]=QJsonObject(); lostPoses[2]=lost; sparseLost["poses"]=lostPoses;
+    check(calculateSessionMetrics(sparseLost,{},sparseMetrics).ok() && sparseMetrics["repCount"].toInt()==0,
+          "explicit missing pose still interrupts sparse cycle");
     QProcess child; child.start(QCoreApplication::applicationFilePath(),{"--child-read",root});
     check(child.waitForStarted() && child.waitForFinished(15000) && child.exitCode()==0 && child.exitStatus()==QProcess::NormalExit,"new process restores full history");
     QJsonArray list; check(store.listSessions(list).ok() && list.size()==1 && !list[0].toObject().contains("poses"),"metadata-only list");
