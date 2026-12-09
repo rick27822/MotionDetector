@@ -37,7 +37,7 @@ void RecordingPlayer::fail(const QString &message) {
     close();
     emit failed(message);
 }
-void RecordingPlayer::open(const QString &path) {
+void RecordingPlayer::open(const QString &path, bool plainVideo) {
     close();
     worker = new QProcess(this);
     worker->setProcessChannelMode(QProcess::ForwardedErrorChannel);
@@ -52,8 +52,9 @@ void RecordingPlayer::open(const QString &path) {
         if (worker == openedWorker) fail("录像解码进程已退出");
     });
     const QDir dir = camera::runtimeDirectory();
-    worker->start(camera::runtimePython(dir),
-                  {dir.absoluteFilePath("playback_runner.py"), path});
+    QStringList arguments{dir.absoluteFilePath("playback_runner.py"), path};
+    if (plainVideo) arguments.append("--plain-video");
+    worker->start(camera::runtimePython(dir), arguments);
 }
 int RecordingPlayer::now() const {
     return int(qBound(qint64(0), anchor + qint64(clock.elapsed() * speed), qint64(length)));

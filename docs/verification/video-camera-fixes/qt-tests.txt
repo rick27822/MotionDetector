@@ -1,0 +1,112 @@
+Start testing: Dec 09 19:34 CST
+----------------------------------------------------------
+1/2 Testing: ui_contracts
+1/2 Test: ui_contracts
+Command: "/Users/cherry/Desktop/project/motionDetecter/motiondetecter/build-fixes/ui_tests"
+Directory: /Users/cherry/Desktop/project/motionDetecter/motiondetecter/build-fixes
+"ui_contracts" start time: Dec 09 19:34 CST
+Output:
+----------------------------------------------------------
+********* Start testing of UiTests *********
+Config: Using QtTest library 6.11.0, Qt 6.11.0 (arm64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 17.0.0 (clang-1700.6.4.2)), macos 15.5.0
+PASS   : UiTests::initTestCase()
+PASS   : UiTests::posePipelineExplicitBackendAndNoFallback()
+PASS   : UiTests::posePipelineLatestFrameSourceIdentityAndStop()
+QINFO  : UiTests::poseWorkerDropoutsInterruptRealtimeRepetitions() Synthetic 12 geometric cycles with intentional dropout: 10 completed reps; missing left-knee samples: 6
+PASS   : UiTests::poseWorkerDropoutsInterruptRealtimeRepetitions()
+PASS   : UiTests::posePipelineDropsExpiredInferenceAndKeepsOtherJoints()
+PASS   : UiTests::liveSyntheticPoseReachesHudRecordingAndReplay()
+PASS   : UiTests::cameraRuntimeDoesNotDependOnWorkingDirectory()
+PASS   : UiTests::replayCanSwitchToCameraAndRejectOldResults()
+PASS   : UiTests::recordingFailureRecoveryAndCloseFromFrameCallback()
+PASS   : UiTests::captureSettingsReachDemoAndPersist()
+QWARN  : UiTests::recordDemoInRealtimePage() This plugin does not support propagateSizeHints()
+QWARN  : UiTests::recordDemoInRealtimePage() This plugin does not support propagateSizeHints()
+QINFO  : UiTests::recordDemoInRealtimePage() P1 recorded H.264 frames 53
+PASS   : UiTests::recordDemoInRealtimePage()
+QINFO  : UiTests::recordingSeekPauseAndResume() P4 seek 1962 sourceFrameId 49 captureMs 2000
+QINFO  : UiTests::recordingSeekPauseAndResume() P4 seek 3924 sourceFrameId 96 captureMs 3953
+QINFO  : UiTests::recordingSeekPauseAndResume() P4 seek 0 sourceFrameId 1 captureMs 63
+PASS   : UiTests::recordingSeekPauseAndResume()
+SKIP   : UiTests::settingsReachDevicePage(desktop) Requires the selected physical camera
+   Loc: [/Users/cherry/Desktop/project/motionDetecter/motiondetecter/tests/ui_tests.cpp(488)]
+SKIP   : UiTests::settingsReachDevicePage(phone) Requires the selected physical camera
+   Loc: [/Users/cherry/Desktop/project/motionDetecter/motiondetecter/tests/ui_tests.cpp(488)]
+SKIP   : UiTests::phoneInRealtimePage() Requires a phone on the same Wi-Fi
+   Loc: [/Users/cherry/Desktop/project/motionDetecter/motiondetecter/tests/ui_tests.cpp(595)]
+SKIP   : UiTests::cameraInRealtimePage() Set POSELAB_TEST_CAMERA to enable the physical camera test
+   Loc: [/Users/cherry/Desktop/project/motionDetecter/motiondetecter/tests/ui_tests.cpp(636)]
+SKIP   : UiTests::retryCameraAndProcessPoseOnSameStream() Requires a physical camera
+   Loc: [/Users/cherry/Desktop/project/motionDetecter/motiondetecter/tests/ui_tests.cpp(690)]
+PASS   : UiTests::realtimeStagesCountAndPageShareInput()
+PASS   : UiTests::realtimeTwelveReps()
+PASS   : UiTests::realtimeTimeoutClearsHudAndIncompleteCycle()
+PASS   : UiTests::realtimeInitialSilenceIsVisible()
+PASS   : UiTests::realtimeStopDisconnectAndOldGeneration()
+PASS   : UiTests::realtimeInvalidPoseAndDuplicateDoNotCount()
+PASS   : UiTests::realtimeWorkerMailboxIsBoundedAndUpdatesGuiThread()
+PASS   : UiTests::realtimeQueuedStaleCompletionCannotCount()
+PASS   : UiTests::realtimeReplayRunsThroughPageAndRestarts()
+PASS   : UiTests::sixPagesAndNavigation()
+PASS   : UiTests::legacyAndCurrentSamples()
+PASS   : UiTests::angleValidityAndConflicts()
+PASS   : UiTests::malformedSeriesPreservesOutput()
+PASS   : UiTests::offlineAnalysisComputesMetricsWithoutFabricatingScores()
+PASS   : UiTests::externalAngleImportPreservesProvenanceAndFailureState()
+PASS   : UiTests::draftDoesNotApplyUntilSaveAndPersists()
+PASS   : UiTests::failedSavePreservesEffectiveAndDiskConfig()
+PASS   : UiTests::corruptConfigDoesNotGetOverwrittenOnStartup()
+PASS   : UiTests::deviceAsyncFailureRetryAndSharedState()
+PASS   : UiTests::disconnectCancelsPendingConnection()
+PASS   : UiTests::recordingFailureAndDisconnectFinalization()
+PASS   : UiTests::playbackSeekPauseRateAndSessionReset()
+PASS   : UiTests::actualSampleExportsAndFailure()
+PASS   : UiTests::emptyStateCanRecoverAndCreateSample()
+PASS   : UiTests::handoffSampleAndKeypointSelectionReachRealtime()
+PASS   : UiTests::keyboardAndMinimumWindow()
+PASS   : UiTests::videoMirrorUsesSameImageTransform()
+PASS   : UiTests::cleanupTestCase()
+Totals: 40 passed, 0 failed, 5 skipped, 0 blacklisted, 35697ms
+********* Finished testing of UiTests *********
+<end of output>
+Test time =  36.32 sec
+----------------------------------------------------------
+Test Passed.
+"ui_contracts" end time: Dec 09 19:35 CST
+"ui_contracts" time elapsed: 00:00:36
+----------------------------------------------------------
+
+2/2 Testing: archived_sessions
+2/2 Test: archived_sessions
+Command: "/Users/cherry/Desktop/project/motionDetecter/motiondetecter/build-fixes/session_ui_tests"
+Directory: /Users/cherry/Desktop/project/motionDetecter/motiondetecter/build-fixes
+"archived_sessions" start time: Dec 09 19:35 CST
+Output:
+----------------------------------------------------------
+********* Start testing of SessionUiTests *********
+Config: Using QtTest library 6.11.0, Qt 6.11.0 (arm64-little_endian-lp64 shared (dynamic) release build; by Apple LLVM 17.0.0 (clang-1700.6.4.2)), macos 15.5.0
+PASS   : SessionUiTests::initTestCase()
+PASS   : SessionUiTests::realOnnxBackendImageAndMissingPerson()
+PASS   : SessionUiTests::cameraAutoStartsOnStreamingAndHonorsManualStop()
+PASS   : SessionUiTests::syntheticReplayCanReturnToCameraInferenceRepeatedly()
+PASS   : SessionUiTests::realOnnxFilePreviewRecordingAndFailureRecovery()
+PASS   : SessionUiTests::realRecordingFormatArchiveRestartAndExports()
+PASS   : SessionUiTests::fullPoseMatchingNoHumanAndReimportPreservation()
+PASS   : SessionUiTests::recordingFinalResultGraceAndSelectionIsolation()
+PASS   : SessionUiTests::configMigrationAndPreservingNewEnvelope()
+PASS   : SessionUiTests::corruptedDatabaseReportsError()
+PASS   : SessionUiTests::playbackCurveSeekMatchesVideoAndClearsMissingSkeleton()
+PASS   : SessionUiTests::p4OpensPlainVideoWithoutSessionMetadata()
+PASS   : SessionUiTests::liveRecordingAutomaticallyArchivesAndRestoresPose()
+PASS   : SessionUiTests::cleanupTestCase()
+Totals: 14 passed, 0 failed, 0 skipped, 0 blacklisted, 18737ms
+********* Finished testing of SessionUiTests *********
+<end of output>
+Test time =  19.11 sec
+----------------------------------------------------------
+Test Passed.
+"archived_sessions" end time: Dec 09 19:35 CST
+"archived_sessions" time elapsed: 00:00:19
+----------------------------------------------------------
+
+End testing: Dec 09 19:35 CST

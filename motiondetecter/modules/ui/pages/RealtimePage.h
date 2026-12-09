@@ -27,6 +27,7 @@ class RealtimePage : public QWidget {
     void sourceChangeRequested(bool cameraInput);
     void cameraModeChanged(bool live);
     void captureSourceChanged(const QString &source);
+    void physicalCaptureStarting();
     void openRecordingRequested(const QString &path);
 
   private:

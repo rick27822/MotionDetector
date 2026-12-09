@@ -3,6 +3,8 @@
 #include "modules/ui/widgets/Controls.h"
 #include <QResizeEvent>
 #include <QFileDialog>
+#include <QFileInfo>
+#include <QDir>
 #include <QScrollArea>
 #include <QSignalBlocker>
 #include "CameraRuntime.h"
@@ -65,19 +67,20 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
     m_count = label("", true);
     h->addWidget(m_count);
     sessions->body->addLayout(h);
-    auto open = button("打开本地录像", "openCameraRecording");
+    auto open = button("打开本地视频或录像", "openCameraRecording");
     sessions->body->addWidget(open);
     auto sampleRecording = button("打开合成录像样例", "openSyntheticRecording");
     sampleRecording->setToolTip("生成的测试画面和双膝角度，用于检查保存与回放，不识别人像");
     sessions->body->addWidget(sampleRecording);
     connect(sampleRecording, &QPushButton::clicked, this, [this] {
+        if (m_plainVideo) returnToSamples();
         m_controller->importRecording(camera::runtimeDirectory().filePath(
             "examples/recording-handoff/352eac2979ed4bb4a7462b2ab006ec16/recording.json"),
             "synthetic", {}, {{"name", "双膝合成录像样例"}});
     });
     connect(open, &QPushButton::clicked, this, [this] {
-        auto path = QFileDialog::getOpenFileName(this, "打开 4.2 录像", m_state->config.storagePath,
-                                                 "4.2 录像 (video.mp4 recording.json)");
+        auto path = QFileDialog::getOpenFileName(this, "打开本地视频或录像", m_state->config.storagePath,
+                                                 "视频或录像清单 (*.mp4 *.mov *.mkv *.avi recording.json)");
         if (!path.isEmpty()) openRecording(path);
     });
     auto scroll = new QScrollArea;
@@ -145,8 +148,8 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
     connect(m_player, &RecordingPlayer::frameReady, this, [this](const QImage &img, int ms, qint64 id, qint64 stamp) {
         if (!m_real) return;
         video->showCameraImage(img);
-        video->setPose(m_controller->poseForFrame(id, stamp));
-        chart->setPosition(ms, m_controller->recordingFrameIndex(id));
+        video->setPose(m_plainVideo ? core::PoseResult{} : m_controller->poseForFrame(id, stamp));
+        if (!m_plainVideo) chart->setPosition(ms, m_controller->recordingFrameIndex(id));
         video->setPosition(ms, m_player->duration());
         video->setAvailable(true);
         m_play->setEnabled(true);
@@ -156,6 +159,7 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
             m_progress->setValue(ms);
         }
         m_time->setText(core::formatDuration(ms) + " / " + core::formatDuration(m_player->duration()));
+        if (m_plainVideo) return;
         QString note = QString("源帧 %1 · 采集时间 %2 ms").arg(id).arg(stamp);
         const auto angles = m_controller->anglesForFrame(id, stamp);
         if (angles["leftKnee"].isDouble()) note += QString(" · 左膝 %1°").arg(angles["leftKnee"].toDouble(),0,'f',1);
@@ -176,19 +180,56 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
         video->setAvailable(false);
         m_play->setEnabled(false);
         m_progress->setEnabled(false);
-        m_note->setText("录像读取失败");
+        m_note->setText("视频读取失败：" + message);
     });
     connect(s, &AppState::configChanged, this, [this] { video->setMirror(m_state->config.mirror); });
     rebuild();
     refresh();
 }
 void PlaybackPage::openRecording(const QString &path) {
-    m_controller->importRecording(path);
+    const QFileInfo file(path);
+    const auto directory = file.dir();
+    const bool indexed = file.isDir() || file.fileName() == "recording.json" ||
+        (file.fileName() == "video.mp4" && directory.exists("recording.json") && directory.exists("frames.jsonl"));
+    if (indexed) {
+        if (m_plainVideo) returnToSamples();
+        m_controller->importRecording(path);
+        return;
+    }
+    if (m_controller->playing()) m_controller->togglePlayback();
+    m_openedId.clear();
+    for (auto b : findChildren<QPushButton *>())
+        if (b->objectName() == "session") b->setChecked(false);
+    startFilePlayback(file.absoluteFilePath(), true);
+}
+void PlaybackPage::startFilePlayback(const QString &path, bool plainVideo) {
+    m_real = true;
+    m_plainVideo = plainVideo;
+    m_curve->setVisible(!plainVideo);
+    video->setCameraMode(true);
+    video->setPose({});
+    video->setOverlay(!plainVideo, false);
+    video->setCover(false);
+    video->setMirror(m_state->config.mirror);
+    video->setAvailable(false);
+    video->setPlaying(false);
+    video->showCameraStatus("正在读取视频…");
+    m_play->setIcon(icon("play", Qt::white));
+    m_progress->setEnabled(false);
+    m_play->setEnabled(false);
+    m_play->setAccessibleName("播放或暂停录像");
+    m_progress->setAccessibleName("录像进度");
+    m_time->clear();
+    const auto session = m_controller->current();
+    m_note->setText(plainVideo ? QFileInfo(path).fileName() + " · 本地视频预览"
+                              : session ? session->sourceLabel() : QString());
+    m_player->setRate(m_controller->rate());
+    m_player->open(path, plainVideo);
 }
 void PlaybackPage::returnToSamples() {
     if (!m_real) return;
     m_player->close();
-    m_real = false;
+    m_real = m_plainVideo = false;
     m_openedId.clear();
     video->setPose({});
     video->setCameraMode(false);
@@ -211,7 +252,7 @@ void PlaybackPage::rebuild() {
     for (const auto &s : m_state->sessions) {
         auto b = button("", "session");
         b->setCheckable(true);
-        b->setChecked(s.id == m_state->sessionId);
+        b->setChecked(!m_plainVideo && s.id == m_state->sessionId);
         b->setProperty("sessionId", s.id);
         b->setMinimumHeight(58);
         auto v = new QVBoxLayout(b);
@@ -227,7 +268,9 @@ void PlaybackPage::rebuild() {
         v->addWidget(detail);
         m_list->addWidget(b);
         connect(b, &QPushButton::clicked, this, [this, id = s.id] {
+            if (m_plainVideo) returnToSamples();
             m_controller->select(id);
+            refresh();
         });
     }
     if (m_state->sessions.isEmpty())
@@ -236,28 +279,14 @@ void PlaybackPage::rebuild() {
     m_count->setText(QString::number(m_state->sessions.size()) + " 条会话");
 }
 void PlaybackPage::refresh() {
+    if (m_plainVideo) return;
     auto s = m_controller->current();
     if (s && s->archived && s->loaded) {
         chart->setSamples(s->samples);
         m_curve->show();
         if (!m_real || m_openedId != s->id) {
-            m_real = true;
             m_openedId = s->id;
-            video->setCameraMode(true);
-            video->setPose({});
-            video->setOverlay(true, false);
-            video->setCover(false);
-            video->setMirror(m_state->config.mirror);
-            video->setAvailable(false);
-            video->showCameraStatus("正在读取归档录像…");
-            m_play->setIcon(icon("play", Qt::white));
-            m_progress->setEnabled(false); m_play->setEnabled(false);
-            m_play->setAccessibleName("播放或暂停录像");
-            m_progress->setAccessibleName("录像进度");
-            m_time->clear();
-            m_note->setText(s->sourceLabel());
-            m_player->setRate(m_controller->rate());
-            m_player->open(s->videoPath);
+            startFilePlayback(s->videoPath, false);
         }
         for (auto b : findChildren<QPushButton *>())
             if (b->objectName() == "session")

@@ -31,8 +31,9 @@ class PlaybackPage : public QWidget {
     RecordingPlayer *m_player;
     QWidget *m_curve;
     QLabel *m_note;
-    bool m_real = false;
+    bool m_real = false, m_plainVideo = false;
     QString m_openedId;
+    void startFilePlayback(const QString &path, bool plainVideo);
     void returnToSamples();
     void rebuild();
     void refresh();

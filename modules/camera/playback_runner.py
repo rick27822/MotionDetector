@@ -1,12 +1,14 @@
-"""Serve indexed P4 frames from a completed 4.2 recording."""
+"""Serve P4 frames from indexed recordings and ordinary local videos."""
 from array import array
 from bisect import bisect_right
 from fractions import Fraction
 import json
+from math import ceil
 from pathlib import Path
 import sys
 
 import av
+import numpy as np
 
 from camera_runner import send
 
@@ -66,7 +68,7 @@ class IndexedRecording:
                 if frame.pts == self.pts[pos]:
                     if frame.width * frame.height * 3 > 32 << 20:
                         raise ValueError("视频帧超过 32 MiB")
-                    self.image = frame.to_ndarray(format="bgr24")
+                    self.image = np.ascontiguousarray(frame.to_ndarray(format="bgr24"))
                     self.position = pos
                     break
                 if frame.pts is None or frame.pts > self.pts[pos]:
@@ -83,11 +85,70 @@ class IndexedRecording:
                                 pts=self.pts[pos], nextMs=next_ms)
 
 
+class PlainVideo:
+    def __init__(self, path):
+        self.container = av.open(str(path))
+        try:
+            if not self.container.streams.video:
+                raise ValueError("文件没有视频轨道")
+            self.stream = self.container.streams.video[0]
+            self.decoder = self.container.decode(self.stream)
+            self.current = self.read_frame()
+            if self.current is None:
+                raise ValueError("视频没有可解码的图像帧")
+            self.origin = self.current.pts
+            self.following = self.read_frame()
+            if self.stream.duration and self.stream.duration > 0:
+                duration = self.stream.duration * self.stream.time_base
+            elif self.container.duration and self.container.duration > 0:
+                duration = Fraction(self.container.duration, av.time_base)
+            else:
+                raise ValueError("无法读取视频时长，请尝试转存为 MP4 后重试")
+            self.duration_ms = max(1, ceil(duration * 1000))
+            self.image = None
+        except Exception:
+            self.container.close()
+            raise
+
+    def read_frame(self):
+        return next((frame for frame in self.decoder if frame.pts is not None), None)
+
+    def at(self, ms):
+        target = self.origin + int(Fraction(ms, 1000) / self.stream.time_base)
+        ahead = (target - self.current.pts) * self.stream.time_base
+        if ahead < 0 or (ahead > 2 and self.following is not None):
+            self.container.seek(target, stream=self.stream, backward=True)
+            self.decoder = self.container.decode(self.stream)
+            first = self.read_frame()
+            if first is None:
+                self.container.seek(self.origin, stream=self.stream, backward=True)
+                self.decoder = self.container.decode(self.stream)
+                first = self.read_frame()
+            if first is None:
+                raise ValueError("无法定位视频画面")
+            self.current, self.following = first, self.read_frame()
+            self.image = None
+        while self.following is not None and self.following.pts <= target:
+            self.current, self.following = self.following, self.read_frame()
+            self.image = None
+        if self.image is None:
+            if self.current.width * self.current.height * 3 > 32 << 20:
+                raise ValueError("视频帧超过 32 MiB")
+            # PyAV may retain row padding (e.g. 810px-wide video). The wire
+            # protocol requires exactly width*height*3 packed BGR bytes.
+            self.image = np.ascontiguousarray(self.current.to_ndarray(format="bgr24"))
+        next_ms = self.duration_ms
+        if self.following is not None:
+            next_ms = ceil((self.following.pts - self.origin) * self.stream.time_base * 1000)
+        return self.image, dict(sourceFrameId=-1, timestampMs=ms, anglesDeg={}, nextMs=next_ms)
+
+
 def main():
-    recording = IndexedRecording(sys.argv[1])
+    plain = sys.argv[2:] == ["--plain-video"]
+    recording = PlainVideo(sys.argv[1]) if plain else IndexedRecording(sys.argv[1])
     try:
-        send("opened", durationMs=recording.duration_ms, sessionId=recording.session,
-             frames=len(recording.pts))
+        metadata = {} if plain else dict(sessionId=recording.session, frames=len(recording.pts))
+        send("opened", durationMs=recording.duration_ms, **metadata)
         for line in sys.stdin.buffer:
             request = json.loads(line)
             ms = request["ms"]

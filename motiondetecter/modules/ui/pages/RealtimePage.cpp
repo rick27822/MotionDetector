@@ -361,6 +361,7 @@ void RealtimePage::toggleCamera() {
         m_started = true;
         applyCaptureSettings();
         emit captureSourceChanged(m_sampleIndex == -5 ? "本地视频（来源未核验）" : m_sampleIndex == -4 ? "演示视频（合成）" : rtsp ? "RTSP 网络摄像头" : m_sampleIndex == -3 ? "手机摄像头" : "电脑摄像头");
+        if (m_sampleIndex == -2 || m_sampleIndex == -3) emit physicalCaptureStarting();
         camera->connectDevice(deviceId);
         camera->startStream();
     }
