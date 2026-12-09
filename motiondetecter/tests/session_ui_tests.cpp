@@ -6,6 +6,7 @@
 #include "modules/ui/theme/Theme.h"
 #include "modules/pose/PoseResources.h"
 #include "modules/pose/PoseWorker.h"
+#include "CameraRuntime.h"
 #include <QLineEdit>
 #include "../../modules/analysis/FullPoseAdapter.h"
 #include <QComboBox>
@@ -14,6 +15,7 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QSignalSpy>
+#include <QScopeGuard>
 #include <QSlider>
 #include <QTemporaryDir>
 #include <QtTest>
@@ -81,6 +83,56 @@ private slots:
         page->physicalCaptureStarting();
         page->camera->connectionStateChanged(camera::ConnectionState::Streaming);
         QTRY_VERIFY_WITH_TIMEOUT(pipeline->ready(), 10000);
+    }
+    void syntheticReplayCanReturnToCameraInferenceRepeatedly() {
+        if (qEnvironmentVariable("POSELAB_REAL_VIDEO").isEmpty())
+            QSKIP("Requires the public-photo video and real pose model");
+        // Drive the real QProcess/USB selection lifecycle with a fixed video,
+        // so this regression never opens a user's physical camera.
+        const auto runtime = camera::runtimeDirectory().absolutePath();
+        const auto previous = qgetenv("POSELAB_CAMERA_DIR");
+        const auto restore = qScopeGuard([previous] {
+            if (previous.isNull()) qunsetenv("POSELAB_CAMERA_DIR");
+            else qputenv("POSELAB_CAMERA_DIR", previous);
+        });
+        QTemporaryDir workerDir, dataDir;
+        QFile script(workerDir.filePath("camera_runner.py"));
+        QVERIFY(script.open(QFile::WriteOnly));
+        script.write("import os, sys\nsys.path.insert(0, " +
+            QJsonDocument(QJsonArray{runtime}).toJson(QJsonDocument::Compact) + "[0])\n"
+            "from camera_module import CameraEngine\n"
+            "original_start = CameraEngine.start\n"
+            "def file_camera(self, source, *args, **kwargs):\n"
+            "    if isinstance(source, int): source = os.environ['POSELAB_REAL_VIDEO']\n"
+            "    return original_start(self, source, *args, **kwargs)\n"
+            "CameraEngine.start = file_camera\n"
+            "from camera_runner import main\nmain()\n");
+        script.close();
+        qputenv("POSELAB_CAMERA_DIR", workerDir.path().toUtf8());
+        MainWindow w(dataDir.path());
+        auto page = w.findChild<RealtimePage *>();
+        auto source = page->findChild<QComboBox *>("poseSampleSource");
+        QString previousSession;
+        for (int round = 0; round < 2; ++round) {
+            QString error;
+            QVERIFY2(w.startPoseReplay(":/fixtures/pose.json", error), qPrintable(error));
+            QVERIFY(w.replay()->loaded());
+            const auto replaySession = w.realtime()->sessionId();
+            QVERIFY(source->isEnabled());
+            page->connectCamera(false);
+            QCOMPARE(source->currentData().toInt(), -2);
+            QVERIFY(!w.replay()->loaded());
+            QTRY_COMPARE_WITH_TIMEOUT(page->camera->deviceInfo().state, camera::ConnectionState::Streaming, 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(w.posePipeline()->ready(), 10000);
+            QTRY_VERIFY_WITH_TIMEOUT(w.realtime()->pose().detected, 10000);
+            QVERIFY(!w.posePipeline()->synthetic());
+            QVERIFY(w.realtime()->pose().modelName.contains("onnx"));
+            QVERIFY(w.realtime()->sessionId() != replaySession);
+            QVERIFY(w.realtime()->sessionId() != previousSession);
+            previousSession = w.realtime()->sessionId();
+        }
+        page->disconnectCamera();
+        QVERIFY(w.realtime()->sessionId().isEmpty());
     }
     void realOnnxFilePreviewRecordingAndFailureRecovery() {
         const auto path=qEnvironmentVariable("POSELAB_REAL_VIDEO");

@@ -3,24 +3,65 @@ import tempfile
 import time
 import unittest
 import json
+import struct
+import subprocess
+import sys
 
 import av
 import numpy as np
 
 from camera_module import CameraEngine, PreprocessConfig
-from playback_runner import IndexedRecording
+from playback_runner import IndexedRecording, PlainVideo
 
 
 class PlaybackTests(unittest.TestCase):
-    def make_clip(self, directory):
+    def make_clip(self, directory, width=64):
         with CameraEngine(PreprocessConfig(64, 64)) as engine:
             sid = engine.start_external()
             for n in range(16):
-                packet = engine.ingest(np.full((48, 64, 3), n*12, np.uint8), sid)
+                packet = engine.ingest(np.full((48, width, 3), n*12, np.uint8), sid)
                 if n == 0:
                     engine.start_recording(directory)
                 time.sleep(.004 + (n % 3) * .002)
             return Path(engine.stop_recording()["path"]), packet.frame_id
+
+    def test_padded_frames_are_packed_and_match_pixels_after_seek(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _ = self.make_clip(tmp, width=98)
+            with av.open(str(path)) as movie:
+                expected = {f.pts: f.to_ndarray(format="bgr24") for f in movie.decode(video=0)}
+            for cls in (IndexedRecording, PlainVideo):
+                with self.subTest(reader=cls.__name__):
+                    recording = cls(path)
+                    try:
+                        for ms in [recording.duration_ms, 0, recording.duration_ms//2, 0]:
+                            image, _ = recording.at(ms)
+                            self.assertEqual(len(memoryview(image).cast("B")), 98*48*3)
+                            target = max(pts for pts in expected if pts <= ms*90)
+                            np.testing.assert_array_equal(image, expected[target])
+                    finally:
+                        recording.container.close()
+
+    def test_worker_sends_padded_recordings_and_plain_videos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, _ = self.make_clip(tmp, width=98)
+            runner = Path(__file__).resolve().parents[1]/"playback_runner.py"
+            for options in ([], ["--plain-video"]):
+                with self.subTest(options=options):
+                    result = subprocess.run([sys.executable, str(runner), str(path), *options],
+                        input=b'{"id":1,"ms":0}\n', capture_output=True, timeout=10, check=True)
+                    messages, buffer = [], result.stdout
+                    while buffer:
+                        size = struct.unpack(">I", buffer[:4])[0]
+                        header = json.loads(buffer[4:4+size])
+                        payload = buffer[4+size:4+size+header["payloadLength"]]
+                        self.assertEqual(len(payload), header["payloadLength"])
+                        messages.append((header, payload))
+                        buffer = buffer[4+size+header["payloadLength"]:]
+                    self.assertEqual([h["type"] for h, _ in messages], ["opened", "frame"])
+                    header, payload = messages[-1]
+                    self.assertEqual((header["width"], header["height"]), (98, 48))
+                    self.assertEqual(len(payload), 98*48*3)
 
     def test_seek_decodes_indexed_pixels(self):
         with tempfile.TemporaryDirectory() as tmp:

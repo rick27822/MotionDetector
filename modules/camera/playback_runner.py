@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 
 import av
+import numpy as np
 
 from camera_runner import send
 
@@ -67,7 +68,7 @@ class IndexedRecording:
                 if frame.pts == self.pts[pos]:
                     if frame.width * frame.height * 3 > 32 << 20:
                         raise ValueError("视频帧超过 32 MiB")
-                    self.image = frame.to_ndarray(format="bgr24")
+                    self.image = np.ascontiguousarray(frame.to_ndarray(format="bgr24"))
                     self.position = pos
                     break
                 if frame.pts is None or frame.pts > self.pts[pos]:
@@ -133,7 +134,9 @@ class PlainVideo:
         if self.image is None:
             if self.current.width * self.current.height * 3 > 32 << 20:
                 raise ValueError("视频帧超过 32 MiB")
-            self.image = self.current.to_ndarray(format="bgr24")
+            # PyAV may retain row padding (e.g. 810px-wide video). The wire
+            # protocol requires exactly width*height*3 packed BGR bytes.
+            self.image = np.ascontiguousarray(self.current.to_ndarray(format="bgr24"))
         next_ms = self.duration_ms
         if self.following is not None:
             next_ms = ceil((self.following.pts - self.origin) * self.stream.time_base * 1000)

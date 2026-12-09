@@ -20,7 +20,7 @@ int main(int argc, char *argv[]) {
     // Keep the existing settings location when changing the displayed product name.
     QCoreApplication::setApplicationName("PoseLab-UI");
     QGuiApplication::setApplicationDisplayName("motionDetecter");
-    QCoreApplication::setApplicationVersion("0.5.0");
+    QCoreApplication::setApplicationVersion("0.5.1");
     ui::applyTheme(app);
     QCommandLineParser parser;
     parser.setApplicationDescription("motionDetecter · 相机、MP4 录制回放与 YOLOv8-pose 姿态；模型和运行库需配置");
@@ -37,7 +37,7 @@ int main(int argc, char *argv[]) {
     parser.addOption({"replay", "按原始时间间隔回放姿态JSON或角度JSONL，联调P1提示", "file"});
     parser.addOption({"replay-report", "回放结束后写入JSON结果和同名PNG截图并退出", "file"});
     parser.addOption({"page", "启动页1~6", "number", "1"});
-    parser.addOption({"recording", "在 P4 打开 4.2 录制的 MP4", "file"});
+    parser.addOption({"recording", "在 P4 打开本地视频或程序录像", "file"});
     parser.addOption({"verify-recording", "验收模式：归档录像、导出报告并退出（来源未核验）", "file"});
     parser.addOption({"verify-output", "录像验收输出目录，需与verify-recording一起使用", "directory"});
     parser.addOption({"video-input", "在P1打开本地视频进行识别", "file"});
