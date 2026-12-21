@@ -95,43 +95,45 @@ void VideoView::showCameraStatus(const QString &message) {
     update();
 }
 QRectF VideoView::imageRect() const {
-    if (m_image.isNull())
-        return {};
-    QSize source = m_reference ? m_image.size() : QSize(1280, 720);
-    qreal s = m_cover && m_reference
-                  ? qMax(width() / qreal(source.width()), height() / qreal(source.height()))
-                  : qMin(width() / qreal(source.width()), height() / qreal(source.height()));
-    QSizeF size = source * s;
-    return {(width() - size.width()) / 2., (height() - size.height()) / 2., size.width(),
-            size.height()};
+    const QSize source = m_cameraMode ? m_cameraImage.size()
+                                     : m_reference ? m_image.size() : QSize(1280, 720);
+    if (source.isEmpty()) return {};
+    const qreal horizontalScale = width() / qreal(source.width());
+    const qreal verticalScale = height() / qreal(source.height());
+    const bool cover = m_cover && (m_cameraMode ? !m_qr : m_reference);
+    qreal scale = cover ? qMax(horizontalScale, verticalScale)
+                        : qMin(horizontalScale, verticalScale);
+    if (m_cameraMode && m_qr) scale = qMin(scale, 1.);
+    const QSizeF shown = QSizeF(source) * scale;
+    return {(width() - shown.width()) / 2., (height() - shown.height()) / 2.,
+            shown.width(), shown.height()};
 }
 QPointF VideoView::mapPoint(const QPointF &n) const {
     auto r = imageRect();
-    return {r.x() + (m_mirror ? 1. - n.x() : n.x()) * r.width(), r.y() + n.y() * r.height()};
+    const bool mirror = m_mirror && (!m_cameraMode || !m_qr);
+    return {r.x() + (mirror ? 1. - n.x() : n.x()) * r.width(), r.y() + n.y() * r.height()};
 }
 void VideoView::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     QPainterPath clip;
-    clip.addRoundedRect(rect(), 8, 8);
+    if (m_cameraMode && !m_cover)
+        clip.addRect(rect());
+    else
+        clip.addRoundedRect(rect(), 8, 8);
     p.setClipPath(clip);
     p.fillRect(rect(), QColor("#0D1014"));
-    QRectF r;
+    const QRectF r = imageRect();
     if (m_cameraMode) {
         if (m_cameraImage.isNull()) {
             p.setPen(Qt::white);
             p.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap, m_cameraStatus);
             return;
-        } else {
-            QSize size = m_cameraImage.size();
-            if (!m_qr || size.width() > width() || size.height() > height())
-                size.scale(this->size(), !m_qr && m_cover ? Qt::KeepAspectRatioByExpanding : Qt::KeepAspectRatio);
-            r = QRect(QPoint((width()-size.width())/2, (height()-size.height())/2), size);
-            p.save();
-            if (!m_qr && m_mirror) { p.translate(width(), 0); p.scale(-1, 1); }
-            p.drawImage(r, m_cameraImage);
-            p.restore();
         }
+        p.save();
+        if (!m_qr && m_mirror) { p.translate(width(), 0); p.scale(-1, 1); }
+        p.drawImage(r, m_cameraImage);
+        p.restore();
         if (m_qr || !m_pose.detected) return;
     } else if (!m_available) {
         p.setPen(Muted);
@@ -142,7 +144,6 @@ void VideoView::paintEvent(QPaintEvent *) {
                        : m_sourceNote);
         return;
     }
-    if (!m_cameraMode) r = imageRect();
     if (!m_cameraMode && m_reference && m_mirror) {
         p.save();
         p.translate(width(), 0);

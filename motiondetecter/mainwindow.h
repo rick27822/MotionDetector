@@ -61,7 +61,7 @@ class MainWindow : public QMainWindow {
     QString m_poseToken, m_modelPath;
     QString m_archiveRecording;
     bool m_poseRequested = false, m_poseSynthetic = false;
-    bool m_startCameraOnFrame = false;
+    ui::UiConfig m_poseConfig;
     void startCameraPose(const QString &modelPath, bool synthetic);
     void loadPoseModel(const QString &modelPath, bool synthetic);
     ui::SettingsController *m_settings;

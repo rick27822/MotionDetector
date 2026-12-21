@@ -80,7 +80,7 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
         if (!file.isEmpty()) m_runtimePath->setText(file);
     });
     auto actionsRow = new QHBoxLayout;
-    auto startOnnx = button("启动 ONNX 姿态", "startOnnxPose", "primary");
+    auto startOnnx = button("预加载 ONNX", "startOnnxPose", "primary");
     auto stop = button("停止姿态", "stopPosePipeline");
     actionsRow->addWidget(startOnnx);
     QPushButton *demo = nullptr;
@@ -96,7 +96,7 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
     status->setObjectName("posePipelineStatus");
     status->setWordWrap(true);
     live->body->addWidget(status);
-    auto modelNote = label("摄像头出帧后自动启动 ONNX；本地视频可手动启动。路径留空时使用随应用提供的模型和运行库。", true);
+    auto modelNote = label("可在采集前预加载模型。实时检测启用姿态识别时，也会等模型就绪后开始采集。路径留空时使用随应用提供的模型和运行库。", true);
     modelNote->setWordWrap(true);
     live->body->addWidget(modelNote);
     connect(choose,&QPushButton::clicked,this,[this,path] {
@@ -104,9 +104,8 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
         if (!file.isEmpty()) path->setText(file);
     });
     connect(startOnnx,&QPushButton::clicked,this,[this,c] {
-        const auto current = m_state->config;
-        if ((current.poseModelPath != m_modelPath->text().trimmed() || current.poseRuntimePath != m_runtimePath->text().trimmed()) &&
-            !c->apply(draft())) return;
+        const auto config = draft();
+        if (!config.samePoseSettings(m_state->config) && !c->apply(config)) return;
         emit poseStartRequested(pose::modelResourcePath(m_state->config.poseModelPath),false);
     });
     if (demo)
@@ -186,8 +185,16 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
         m_status->setStyleSheet(ok ? "color:#A1A1AA;" : "color:#FF6B80;");
     });
     connect(s, &AppState::configChanged, this, [this] { load(m_state->config); });
-    connect(s, &AppState::detectionChanged, this,
-            [this] { m_save->setEnabled(!m_state->recording && !m_state->captureRecording); });
+    const auto updateLock = [=] {
+        const bool enabled = !s->captureSettingsLocked && !s->recording && !s->captureRecording;
+        for (QWidget *control : QList<QWidget *>{path, m_runtimePath, choose, chooseRuntime,
+                                               startOnnx, stop, params, points, reset, m_save})
+            control->setEnabled(enabled);
+        if (demo) demo->setEnabled(enabled);
+    };
+    connect(s, &AppState::detectionChanged, this, updateLock);
+    connect(s, &AppState::captureSettingsLockChanged, this, updateLock);
+    updateLock();
     load(s->config);
 }
 UiConfig DetectionConfigPage::draft() const {

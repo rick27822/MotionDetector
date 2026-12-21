@@ -16,6 +16,7 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QUuid>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 namespace ui {
@@ -176,6 +177,11 @@ bool SettingsController::apply(const UiConfig &config) {
     }
     if (m_state->recording || m_state->captureRecording) {
         m_error = "请先结束录像，再修改配置";
+        emit feedback(m_error, false);
+        return false;
+    }
+    if (m_state->captureSettingsLocked && !validated.samePoseSettings(m_state->config)) {
+        m_error = "请先停止采集，再修改姿态模型或检测参数";
         emit feedback(m_error, false);
         return false;
     }
@@ -445,15 +451,22 @@ void SessionController::activate(const QString &id) {
     m_position = 0;
     m_state->sessionId = id;
     m_currentFrames.clear(); m_currentPoses.clear(); m_currentFrameRows.clear();
+    m_currentPoseFrames.clear();
     if (const auto s = current()) {
         int index = 0;
         for (const auto &v : s->document["frames"].toArray()) {
             const auto row = v.toObject(); m_currentFrames.insert(row["sourceFrameId"].toInteger(), row);
             m_currentFrameRows.insert(row["sourceFrameId"].toInteger(), index++);
         }
-        for (const auto &v : s->document["poses"].toArray()) {
-            const auto pose = v.toObject(); m_currentPoses.insert(pose["sourceFrameId"].toInteger(), pose);
+        const auto poses = s->document["poses"].toArray();
+        m_currentPoseFrames.reserve(poses.size());
+        for (const auto &v : poses) {
+            const auto pose = v.toObject();
+            const auto frame = pose["sourceFrameId"].toInteger();
+            m_currentPoses.insert(frame, pose);
+            m_currentPoseFrames.append(frame);
         }
+        std::sort(m_currentPoseFrames.begin(), m_currentPoseFrames.end());
     }
     emit m_state->sessionChanged();
     emit playbackChanged(false);
@@ -849,5 +862,49 @@ core::PoseResult SessionController::poseForFrame(qint64 frame, qint64 captureMs)
         if (angles[QLatin1String(archiveChannels[i])].isDouble())
             result.setAngle(static_cast<core::JointAngle>(i), float(angles[QLatin1String(archiveChannels[i])].toDouble()));
     return result;
+}
+SessionController::PlaybackPose SessionController::playbackPoseForFrame(qint64 frame, qint64 captureMs) const {
+    if (m_currentPoses.contains(frame))
+        return {poseForFrame(frame, captureMs), false};
+
+    const auto target = m_currentFrames.constFind(frame);
+    if (target == m_currentFrames.cend() || target.value()["timestampMs"].toInteger(-1) != captureMs ||
+        frame > std::numeric_limits<int>::max())
+        return {};
+
+    // Keep invalid observations in this index so a loss of tracking always breaks the span.
+    const auto next = std::lower_bound(m_currentPoseFrames.cbegin(), m_currentPoseFrames.cend(), frame);
+    if (next == m_currentPoseFrames.cbegin() || next == m_currentPoseFrames.cend()) return {};
+    const qint64 left = *(next - 1), right = *next;
+    const auto beforeMs = m_currentFrames.value(left)["timestampMs"].toInteger(-1);
+    const auto afterMs = m_currentFrames.value(right)["timestampMs"].toInteger(-1);
+    constexpr qint64 maxInterpolationGapMs = 500;
+    if (beforeMs < 0 || captureMs <= beforeMs || captureMs >= afterMs ||
+        afterMs - beforeMs > maxInterpolationGapMs)
+        return {};
+    const auto before = poseForFrame(left, beforeMs);
+    const auto after = poseForFrame(right, afterMs);
+    if (!before.detected || !after.detected || before.modelName != after.modelName ||
+        before.keypointCount != after.keypointCount || before.keypoints.size() != core::kKeypointCount ||
+        after.keypoints.size() != core::kKeypointCount)
+        return {};
+
+    core::PoseResult pose;
+    pose.frameId = int(frame);
+    pose.timestampMs = captureMs;
+    pose.modelName = before.modelName;
+    pose.keypointCount = before.keypointCount;
+    pose.keypoints.resize(core::kKeypointCount);
+    const float t = float(captureMs - beforeMs) / float(afterMs - beforeMs);
+    for (int i = 0; i < core::kKeypointCount; ++i) {
+        const auto &a = before.keypoints.at(i);
+        const auto &b = after.keypoints.at(i);
+        if (!a.valid || !b.valid) continue;
+        pose.keypoints[i] = {a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t,
+                             qMin(a.confidence, b.confidence), true};
+        pose.detected = true;
+    }
+    if (!pose.detected) return {};
+    return {std::move(pose), true};
 }
 } // namespace ui

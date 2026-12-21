@@ -21,6 +21,7 @@ PosePipeline::~PosePipeline() {
 void PosePipeline::stop() {
     Q_ASSERT(QThread::currentThread() == thread());
     m_ready = false;
+    m_loading = false;
     m_backend.clear();
     m_status = "姿态服务已停止";
     interruptSource();
@@ -38,6 +39,7 @@ void PosePipeline::start(const UiConfig &uiConfig, const QString &modelPath, boo
     stop();
     const auto epoch = m_epoch;
     m_synthetic = synthetic;
+    m_loading = true;
     m_dropped = 0;
     m_status = synthetic ? "正在启动合成姿态（不识别人像）…" : "正在加载 YOLOv8-pose ONNX…";
     emit stateChanged();
@@ -61,10 +63,12 @@ void PosePipeline::start(const UiConfig &uiConfig, const QString &modelPath, boo
         QMetaObject::invokeMethod(this, [this, loaded, error, synthetic, epoch] {
             if (epoch != m_epoch) return;
             m_ready = loaded;
+            m_loading = false;
             m_backend = loaded ? (synthetic ? "synthetic" : "onnx-yolov8-pose · CPU") : QString();
             m_status = loaded ? (synthetic ? "合成姿态已就绪 · 不识别人像" : "YOLOv8-pose · CPU 已就绪")
                               : "模型加载失败：" + error;
             emit stateChanged();
+            emit modelLoadFinished(loaded);
         }, Qt::QueuedConnection);
     }, Qt::QueuedConnection);
 }

@@ -136,10 +136,17 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
         m_progress->setRange(0,length);
         m_progress->setValue(0);
     });
+    connect(m_player, &RecordingPlayer::seeking, this, [this] {
+        if (m_plainVideo) return;
+        video->setPose({});
+        m_note->setText("正在定位录像…");
+    });
     connect(m_player, &RecordingPlayer::frameReady, this, [this](const QImage &img, int ms, qint64 id, qint64 stamp) {
         if (!m_real) return;
+        const auto displayedPose = m_plainVideo ? SessionController::PlaybackPose{}
+                                                : m_controller->playbackPoseForFrame(id, stamp);
         video->showCameraImage(img);
-        video->setPose(m_plainVideo ? core::PoseResult{} : m_controller->poseForFrame(id, stamp));
+        video->setPose(displayedPose.pose);
         if (!m_plainVideo) chart->setPosition(ms, m_controller->recordingFrameIndex(id));
         video->setPosition(ms, m_player->duration());
         video->setAvailable(true);
@@ -162,7 +169,8 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
         if (primary.isDouble()) note += QString(" · %1 %2°").arg(primaryExerciseLabel(exercise)).arg(primary.toDouble(),0,'f',1);
         if (secondary.isDouble()) note += QString(" · %1 %2°").arg(secondaryExerciseLabel(exercise)).arg(secondary.toDouble(),0,'f',1);
         if (session) note += "\n" + session->sourceLabel() + " · " +
-            (m_controller->poseForFrame(id, stamp).keypoints.isEmpty() ? "此帧无有效骨架" : "已匹配归档骨架");
+            (displayedPose.pose.keypoints.isEmpty() ? "此帧无有效骨架"
+             : displayedPose.interpolated ? "短间隔插值骨架" : "已匹配归档骨架");
         m_note->setText(note);
     });
     connect(m_player, &RecordingPlayer::playingChanged, this, [this](bool playing) {

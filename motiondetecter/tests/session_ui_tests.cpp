@@ -12,6 +12,7 @@
 #include "../../modules/analysis/FullPoseAdapter.h"
 #include <QComboBox>
 #include <QFile>
+#include <QFileDialog>
 #include <QJsonDocument>
 #include <QLabel>
 #include <QPushButton>
@@ -298,7 +299,7 @@ private slots:
         auto empty=worker.estimateFrame(std::make_shared<const core::Mat>(image.width(),image.height()),200);
         QVERIFY(!empty.detected); QCOMPARE(empty.validAngles,quint32(0));
     }
-    void cameraAutoStartsOnStreamingAndHonorsManualStop() {
+    void preloadsOnnxBeforeAnyCaptureFrames() {
         const auto path = qEnvironmentVariable("POSELAB_REAL_IMAGE");
         if (path.isEmpty()) QSKIP("Requires the public photo and real pose model");
         auto image = QImage(path).convertToFormat(QImage::Format_BGR888);
@@ -312,11 +313,11 @@ private slots:
         auto pipeline = w.posePipeline();
         QSignalSpy results(pipeline, &PosePipeline::resultReady);
 
-        page->physicalCaptureStarting();
-        page->camera->connectionStateChanged(camera::ConnectionState::Waiting);
-        QVERIFY(!pipeline->ready());
-        page->camera->connectionStateChanged(camera::ConnectionState::Streaming);
+        QCOMPARE(page->camera->deviceInfo().state, camera::ConnectionState::Disconnected);
+        w.findChild<QPushButton *>("startOnnxPose")->click();
         QTRY_VERIFY_WITH_TIMEOUT(pipeline->ready(), 10000);
+        QCOMPARE(page->camera->deviceInfo().state, camera::ConnectionState::Disconnected);
+        QVERIFY(results.isEmpty());
         page->camera->sourceFrameReady(frame, "camera-test-first", 0, 100);
         QTRY_VERIFY_WITH_TIMEOUT(!results.isEmpty(), 5000);
         QVERIFY(qvariant_cast<core::PoseResult>(results.last().at(0)).detected);
@@ -325,9 +326,6 @@ private slots:
         page->camera->connectionStateChanged(camera::ConnectionState::Streaming);
         QVERIFY(!pipeline->ready());
         QCOMPARE(pipeline->status(), QString("姿态服务已停止"));
-        page->physicalCaptureStarting();
-        page->camera->connectionStateChanged(camera::ConnectionState::Streaming);
-        QTRY_VERIFY_WITH_TIMEOUT(pipeline->ready(), 10000);
     }
     void syntheticReplayCanReturnToCameraInferenceRepeatedly() {
         if (qEnvironmentVariable("POSELAB_REAL_VIDEO").isEmpty())
@@ -379,16 +377,108 @@ private slots:
         page->disconnectCamera();
         QVERIFY(w.realtime()->sessionId().isEmpty());
     }
+    void replacesLocalVideoWithoutRestartingThePoseModel() {
+        const auto first = qEnvironmentVariable("POSELAB_REAL_VIDEO");
+        if (first.isEmpty()) QSKIP("Requires public-photo video and real pose model");
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        const auto second = directory.filePath("动作 #2 测试.mp4");
+        QVERIFY(QFile::copy(first, second));
+        const bool nativeDialogsDisabled = qApp->testAttribute(Qt::AA_DontUseNativeDialogs);
+        qApp->setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restoreDialogs = qScopeGuard([nativeDialogsDisabled] {
+            qApp->setAttribute(Qt::AA_DontUseNativeDialogs, nativeDialogsDisabled);
+        });
+
+        MainWindow window(directory.path());
+        window.show();
+        auto page = window.findChild<RealtimePage *>();
+        auto source = page->findChild<QComboBox *>("poseSampleSource");
+        auto replace = page->findChild<QPushButton *>("replaceLocalVideo");
+        auto note = page->findChild<QLabel *>("realtimeSourceNote");
+        auto start = page->findChild<QPushButton *>("toggleDetection");
+        auto useOnnx = page->findChild<QCheckBox *>("captureOnnx");
+        QVERIFY(source && replace && note && start && useOnnx);
+        QVERIFY(!replace->isVisible());
+
+        auto choose = [&](const QString &file, auto openDialog) {
+            bool shown = false;
+            QTimer chooseFile;
+            chooseFile.setSingleShot(true);
+            connect(&chooseFile, &QTimer::timeout, page, [&] {
+                auto dialog = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+                if (!dialog) return;
+                shown = true;
+                if (file.isEmpty()) {
+                    dialog->reject();
+                    return;
+                }
+                dialog->setDirectory(QFileInfo(file).absolutePath());
+                dialog->selectFile(QFileInfo(file).fileName());
+                dialog->QDialog::accept();
+            });
+            chooseFile.start(0);
+            openDialog();
+            return shown;
+        };
+        const int initialSource = source->currentIndex();
+        const int localVideo = source->findText("本地视频");
+        QVERIFY(localVideo >= 0);
+        auto chooseFromSource = [&] {
+            source->setCurrentIndex(localVideo);
+            emit source->activated(localVideo);
+        };
+        QVERIFY(choose({}, chooseFromSource));
+        QCOMPARE(source->currentIndex(), initialSource);
+        QVERIFY(choose(first, chooseFromSource));
+        QVERIFY(page->camera->deviceInfo().state != camera::ConnectionState::Streaming);
+        start->click();
+        QTRY_COMPARE_WITH_TIMEOUT(page->camera->deviceInfo().state, camera::ConnectionState::Streaming, 10000);
+        QVERIFY(replace->isVisible());
+        QTRY_VERIFY_WITH_TIMEOUT(window.realtime()->pose().detected, 10000);
+        const auto firstSession = window.realtime()->sessionId();
+        QVERIFY(!firstSession.isEmpty());
+        QVERIFY(choose({}, [&] { replace->click(); }));
+        QCOMPARE(window.realtime()->sessionId(), firstSession);
+        QCOMPARE(note->toolTip(), QFileInfo(first).absoluteFilePath());
+
+        QVERIFY(choose(second, [&] { replace->click(); }));
+        QVERIFY(window.posePipeline()->ready());
+        QVERIFY(page->camera->deviceInfo().state != camera::ConnectionState::Streaming);
+        QVERIFY(window.realtime()->sessionId().isEmpty());
+        start->click();
+        QTRY_COMPARE_WITH_TIMEOUT(page->camera->deviceInfo().state, camera::ConnectionState::Streaming, 10000);
+        QTRY_VERIFY_WITH_TIMEOUT(window.realtime()->pose().detected, 10000);
+        QVERIFY(window.realtime()->sessionId() != firstSession);
+        QCOMPARE(QUrl(page->camera->deviceInfo().id).toLocalFile(), second);
+        QVERIFY(note->text().startsWith(QFileInfo(second).fileName()));
+
+        page->disconnectCamera();
+        QVERIFY(replace->isVisible());
+        QVERIFY(choose(first, chooseFromSource));
+        useOnnx->setChecked(false);
+        start->click();
+        QTRY_COMPARE_WITH_TIMEOUT(page->camera->deviceInfo().state, camera::ConnectionState::Streaming, 10000);
+        QCOMPARE(QUrl(page->camera->deviceInfo().id).toLocalFile(), QFileInfo(first).absoluteFilePath());
+        QVERIFY(!window.posePipeline()->ready());
+        window.close();
+    }
     void realOnnxFilePreviewRecordingAndFailureRecovery() {
         const auto path=qEnvironmentVariable("POSELAB_REAL_VIDEO");
         if (path.isEmpty()) QSKIP("Requires public-photo video and real resources");
         QTemporaryDir directory; MainWindow w(directory.path()); w.show();
         auto page=w.findChild<RealtimePage *>();
-        QVERIFY(page->openVideoFile(path));
+        QSignalSpy frames(page->camera, &CameraStream::frameReady);
+        QVERIFY(page->openVideoFile(path, true));
+        QVERIFY(w.posePipeline()->loading());
+        page->disconnectCamera();
+        QTRY_VERIFY_WITH_TIMEOUT(w.posePipeline()->ready(),10000);
+        QVERIFY(frames.isEmpty());
+        QVERIFY(!w.state()->captureSettingsLocked);
+        QVERIFY(page->openVideoFile(path, true));
         QTRY_COMPARE_WITH_TIMEOUT(page->camera->deviceInfo().state,camera::ConnectionState::Streaming,10000);
         QCOMPARE(page->camera->deviceInfo().protocol,QString("File"));
-        w.findChild<QPushButton *>("startOnnxPose")->click();
-        QTRY_VERIFY_WITH_TIMEOUT(w.posePipeline()->ready(),10000);
+        QVERIFY(w.posePipeline()->ready());
         QVERIFY(!w.posePipeline()->synthetic());
         QTRY_VERIFY_WITH_TIMEOUT(w.realtime()->pose().detected,10000);
         QVERIFY(w.realtime()->pose().modelName.contains("onnx"));
@@ -412,11 +502,15 @@ private slots:
         QVERIFY(!stored->document["poses"].toArray().isEmpty());
         QVERIFY(stored->document["poses"].toArray().first().toObject()["modelName"].toString().contains("onnx"));
         auto config=w.state()->config; config.poseModelPath=directory.filePath("missing.onnx");
+        QVERIFY(!w.settings()->apply(config));
+        page->disconnectCamera();
         QVERIFY(w.settings()->apply(config));
+        QVERIFY(page->openVideoFile(path, true));
         QTRY_VERIFY_WITH_TIMEOUT(w.posePipeline()->status().startsWith("模型加载失败"),5000);
+        QVERIFY(page->camera->deviceInfo().state != camera::ConnectionState::Streaming);
         QVERIFY(!w.posePipeline()->ready()); QVERIFY(!w.realtime()->pose().detected);
         config.poseModelPath.clear(); QVERIFY(w.settings()->apply(config));
-        QTRY_VERIFY_WITH_TIMEOUT(w.posePipeline()->ready(),10000);
+        QVERIFY(page->openVideoFile(path, true));
         QTRY_VERIFY_WITH_TIMEOUT(w.realtime()->pose().detected,10000);
         w.close();
         MainWindow restarted(directory.path());
@@ -493,6 +587,54 @@ private slots:
         QVERIFY(c.poseForFrame(25, 1000).detected);
         QVERIFY(!c.poseForFrame(26, 1047).detected);
     }
+    void playbackInterpolatesOnlyBetweenConsecutiveValidObservations() {
+        QTemporaryDir directory;
+        AppState state;
+        SessionController controller(&state, directory.path());
+        QSignalSpy imported(&controller, &SessionController::archiveImported);
+        const auto before = pose(27, 1078);
+        auto after = pose(29, 1172);
+        auto points = after["keypoints"].toArray();
+        auto shoulder = points[core::kpLeftShoulder].toObject();
+        const auto startX = shoulder["x"].toDouble();
+        shoulder["x"] = startX + .18;
+        shoulder["confidence"] = .65;
+        points[core::kpLeftShoulder] = shoulder;
+        auto elbow = points[core::kpLeftElbow].toObject();
+        elbow["valid"] = false;
+        points[core::kpLeftElbow] = elbow;
+        after["keypoints"] = points;
+        controller.importRecording(fixture(), "synthetic",
+            {before, after, pose(32, 1297, false), pose(34, 1375), pose(69, 2844)});
+        QTRY_COMPARE_WITH_TIMEOUT(imported.size(), 1, 5000);
+
+        const auto exact = controller.playbackPoseForFrame(27, 1078);
+        QVERIFY(exact.pose.detected && !exact.interpolated);
+        QCOMPARE(exact.pose.kp(core::kpLeftShoulder).x, float(startX));
+        const auto between = controller.playbackPoseForFrame(28, 1125);
+        QVERIFY(between.pose.detected && between.interpolated);
+        QCOMPARE(between.pose.frameId, 28);
+        QCOMPARE(between.pose.timestampMs, qint64(1125));
+        QCOMPARE(between.pose.kp(core::kpLeftShoulder).x, float(startX + .09));
+        QCOMPARE(between.pose.kp(core::kpLeftShoulder).confidence, .65f);
+        QVERIFY(!between.pose.hasKeypoint(core::kpLeftElbow));
+        QCOMPARE(between.pose.validAngles, quint32(0));
+        QVERIFY(!controller.poseForFrame(28, 1125).detected);
+        QCOMPARE(controller.current()->document["poses"].toArray().size(), 5);
+
+        QVERIFY(!controller.playbackPoseForFrame(28, 1126).pose.detected);
+        QVERIFY(!controller.playbackPoseForFrame(26, 1047).pose.detected);
+        QVERIFY(!controller.playbackPoseForFrame(31, 1250).pose.detected);
+        QVERIFY(!controller.playbackPoseForFrame(32, 1297).pose.detected);
+        QVERIFY(!controller.playbackPoseForFrame(33, 1344).pose.detected);
+        QVERIFY(!controller.playbackPoseForFrame(38, 1547).pose.detected);
+        QVERIFY(!controller.playbackPoseForFrame(90, 3703).pose.detected);
+
+        controller.select("sample-042");
+        QVERIFY(!controller.playbackPoseForFrame(28, 1125).pose.detected);
+        controller.select(imported.first()[0].toString());
+        QVERIFY(controller.playbackPoseForFrame(28, 1125).interpolated);
+    }
     void recordingFinalResultGraceAndSelectionIsolation() {
         QTemporaryDir directory;
         AppState state; SessionController c(&state, directory.path());
@@ -553,7 +695,8 @@ private slots:
         if (!qEnvironmentVariableIsSet("POSELAB_CAMERA_DIR")) QSKIP("Requires indexed video runtime");
         QTemporaryDir directory; MainWindow w(directory.path()); w.show();
         auto c = w.sessions(); QSignalSpy imported(c, &SessionController::archiveImported);
-        c->importRecording(fixture(), "synthetic", {pose(25, 1000), pose(26, 1047, false)});
+        c->importRecording(fixture(), "synthetic",
+                           {pose(25, 1000), pose(26, 1047, false), pose(27, 1078), pose(29, 1172)});
         QTRY_COMPARE_WITH_TIMEOUT(imported.size(), 1, 5000);
         auto page = w.findChild<PlaybackPage *>(); w.navigate(PageId::Playback);
         auto player = page->findChild<RecordingPlayer *>();
@@ -569,6 +712,12 @@ private slots:
         QTRY_COMPARE_WITH_TIMEOUT(decoded.last()[1].toInt(), 950, 5000);
         QCOMPARE(decoded.last()[2].toLongLong(), qint64(25));
         QCOMPARE(page->chart->highlightedSampleIndex(), 24);
+        page->chart->seekRequested(1062);
+        QVERIFY(!page->video->pose().detected);
+        QTRY_COMPARE_WITH_TIMEOUT(decoded.last()[2].toLongLong(), qint64(28), 5000);
+        QVERIFY(page->video->pose().detected);
+        QCOMPARE(page->video->pose().frameId, 28);
+        QVERIFY(!c->poseForFrame(28, 1125).detected);
         page->chart->seekRequested(625);
         QTRY_COMPARE_WITH_TIMEOUT(decoded.last()[1].toInt(), 625, 5000);
         QCOMPARE(decoded.last()[2].toLongLong(), qint64(2));

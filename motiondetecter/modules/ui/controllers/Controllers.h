@@ -98,6 +98,11 @@ class SessionController : public QObject {
     bool settlingRecordings() const { return !m_recordings.isEmpty(); }
     bool exportReport(const QString &path, const QString &format);
     core::PoseResult poseForFrame(qint64 frame, qint64 captureMs) const;
+    struct PlaybackPose {
+        core::PoseResult pose;
+        bool interpolated = false;
+    };
+    PlaybackPose playbackPoseForFrame(qint64 frame, qint64 captureMs) const;
     QJsonObject anglesForFrame(qint64 frame, qint64 captureMs) const;
     int recordingFrameIndex(qint64 frame) const { return m_currentFrameRows.value(frame, -1); }
     bool historyReady() const { return m_historyReady; }
@@ -135,6 +140,7 @@ class SessionController : public QObject {
     quint64 m_selectionRequest = 0;
     bool m_historyReady = false;
     QHash<qint64, QJsonObject> m_currentPoses, m_currentFrames;
+    QVector<qint64> m_currentPoseFrames;
     QHash<qint64, int> m_currentFrameRows;
     QHash<QString, std::shared_ptr<RecordingBuffer>> m_recordings;
     void saveDemoSessions();

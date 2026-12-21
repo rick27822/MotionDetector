@@ -65,6 +65,7 @@ void RecordingPlayer::seek(int ms) {
     anchor = target = qBound(0, ms, length);
     clock.restart();
     ++generation;
+    if (target != displayed) emit seeking();
     request();
 }
 void RecordingPlayer::toggle() {

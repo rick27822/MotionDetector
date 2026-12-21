@@ -81,7 +81,7 @@ DevicePage::DevicePage(AppState *s, DeviceController *controller, RealtimePage *
     root->addLayout(columns);
     root->addStretch();
 
-    m_status = label("连接成功后可在实时检测页启动姿态分析。", true);
+    m_status = label("连接会开始采集。如需录像，请先在实时检测页选择“录制本次”。", true);
     m_status->setWordWrap(true);
     root->addWidget(m_status);
 

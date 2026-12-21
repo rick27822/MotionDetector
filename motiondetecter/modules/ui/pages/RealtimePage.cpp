@@ -4,17 +4,26 @@
 #include "modules/ui/theme/Theme.h"
 #include "modules/ui/widgets/Controls.h"
 #include <QComboBox>
+#include <QDir>
 #include <QHBoxLayout>
 #include <QProgressBar>
 #include <QInputDialog>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QStandardPaths>
+#include <QTemporaryFile>
 #include <QUrl>
 #include <QNetworkInterface>
 #include <QSignalBlocker>
 #include <QScrollArea>
+#include <utility>
 namespace ui {
+namespace {
+constexpr int localVideoSource = -5;
+constexpr int networkCameraSource = -3;
+constexpr int demoSource = -4;
+}
+
 RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
                            RealtimeController *realtime, QWidget *parent)
     : QWidget(parent), m_state(s), m_realtime(realtime) {
@@ -68,6 +77,11 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     bar->setProperty("role", "data");
     angles->body->addWidget(bar);
     auto params = new CardWidget("检测参数", right, 14);
+    m_useOnnx = new QCheckBox("启用 ONNX 姿态识别");
+    m_useOnnx->setObjectName("captureOnnx");
+    m_useOnnx->setChecked(true);
+    m_useOnnx->setToolTip("开始采集前准备模型；关闭时仅查看画面");
+    params->body->addWidget(m_useOnnx);
     params->body->setSpacing(5);
     m_confidence = label("");
     params->body->addWidget(row("置信度阈值", m_confidence));
@@ -127,8 +141,7 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     auto controls = new QHBoxLayout;
     controls->setSpacing(8);
     m_detect = button("开始采集", "toggleDetection", "primary");
-    m_record = button("录制 MP4", "toggleRecording");
-    m_record->setToolTip("将当前摄像头画面保存为 MP4，并归档姿态数据");
+    m_record = button("录制本次", "toggleRecording");
     controls->addWidget(m_detect);
     controls->addWidget(m_record);
     auto source = m_source = new QComboBox;
@@ -138,14 +151,18 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
         source->addItem("参考图标注", -1);
         QStringList states = {"站立", "蹲底", "起身"};
         for (int i = 0; i < m_samples.size(); i++) source->addItem("交接样例 · " + states.value(i), i);
-        source->addItem("演示视频", -4);
+        source->addItem("演示视频", demoSource);
     }
     source->addItem("电脑摄像头", -2);
-    source->addItem("手机 / RTSP 摄像头", -3);
-    source->addItem("本地视频", -5);
+    source->addItem("手机 / RTSP 摄像头", networkCameraSource);
+    source->addItem("本地视频", localVideoSource);
     source->setCurrentIndex(source->findData(testMode ? -1 : -2));
     source->setAccessibleName("画面来源");
     controls->addWidget(source);
+    m_replaceVideo = button("更换视频", "replaceLocalVideo");
+    m_replaceVideo->hide();
+    controls->addWidget(m_replaceVideo);
+    connect(m_replaceVideo, &QPushButton::clicked, this, &RealtimePage::chooseVideoFile);
     connect(m_exercise, &QComboBox::currentIndexChanged, this, [this] {
         m_state->exercise = motion::exerciseFromId(m_exercise->currentData().toString().toStdString());
         emit m_state->exerciseChanged();
@@ -154,6 +171,7 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     controls->addStretch();
     auto note = m_sourceNote = label(testMode ? "静态参考图" : "请选择视频来源并开始采集", true);
     note->setObjectName("realtimeSourceNote");
+    note->setTextFormat(Qt::PlainText);
     note->setWordWrap(true);
     m_recordResult = new QLabel;
     m_recordResult->setObjectName("cameraRecordingResult");
@@ -175,7 +193,7 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
         }
         camera->submitAngles(m_captureSession,pose.frameId,pose.timestampMs,angles);
     });
-    connect(camera, &CameraStream::frameReady, this, [this, note](const QImage &img, const QString &sid, qint64 id, qint64 ms) {
+    connect(camera, &CameraStream::frameReady, this, [this](const QImage &img, const QString &sid, qint64 id, qint64 ms) {
         m_captureSession = sid;
         if (!m_inferencePreview) {
             m_frameId = id;
@@ -183,9 +201,16 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
             video->showCameraImage(img);
         }
         m_cameraFrame = true;
+        if (!m_pendingRecordDirectory.isEmpty()) {
+            const auto folder = std::exchange(m_pendingRecordDirectory, QString());
+            m_recordPending = camera->startRecording(folder);
+            if (!m_recordPending) {
+                m_recordResult->setText("自动录像未启动，采集仍在进行。");
+                m_recordResult->show();
+            }
+        }
         refreshRecordButton();
-        note->setText(QString(m_inferencePreview ? "同帧姿态预览 · %1×%2" :
-                             "实时画面 · %1×%2")
+        setSourceNote(QString(m_inferencePreview ? "同帧姿态预览 · %1×%2" : "实时画面 · %1×%2")
                           .arg(img.width()).arg(img.height()));
     });
     connect(camera, &CameraStream::pairingReady, this, [this, note](const QImage &qr) {
@@ -195,42 +220,27 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     });
     connect(camera, &CameraStream::captureFailed, this, [this] {
         m_captureSession.clear();
+        m_pendingRecordDirectory.clear();
         m_started = false;
         m_pairing = {};
         emit captureSourceChanged({});
         refresh();
     });
-    connect(camera, &CameraStream::statusChanged, this, [this, note](const QString &message) {
+    connect(camera, &CameraStream::statusChanged, this, [this](const QString &message) {
         m_frameId = m_frameTime = -1;
         video->showCameraStatus(message);
         m_cameraFrame = false;
         refreshRecordButton();
         if (!m_pairing.isNull()) video->showCameraImage(m_pairing, true);
-        note->setText(message);
+        setSourceNote(message);
     });
-    connect(source, &QComboBox::currentIndexChanged, this, [this, source, note] {
-        if (source->currentData().toInt() == -5 && !m_openingVideoFile) {
-            const auto file = QFileDialog::getOpenFileName(this, "选择待识别的视频", {}, "视频 (*.mp4 *.mov *.avi *.mkv)");
-            if (file.isEmpty()) {
-                QSignalBlocker block(source); source->setCurrentIndex(source->findData(m_sampleIndex)); return;
-            }
-            m_videoPath = file;
-        }
-        emit sourceChangeRequested(source->currentData().toInt() < -1);
-        camera->stop();
-        emit captureSourceChanged({});
-        m_started = false;
-        m_pairing = {};
-        m_sampleIndex = source->currentData().toInt();
-        const bool live = m_sampleIndex < -1;
-        if (m_sampleIndex == -5) findChild<QPushButton *>("videoFit")->setChecked(true);
-        video->setCameraMode(live);
-        m_cameraFrame = false;
-        m_recordResult->setVisible(live && !m_recordResult->text().isEmpty());
-        note->setText(live ? "等待开始采集" : "姿态样例");
-        emit cameraModeChanged(live);
-        refresh();
-        if (live) toggleCamera();
+    connect(source, &QComboBox::currentIndexChanged, this, [this, source] {
+        const int selected = source->currentData().toInt();
+        if (selected != localVideoSource) switchSource(selected);
+    });
+    connect(source, &QComboBox::activated, this, [this, source](int index) {
+        // activated is also emitted when the user reselects the current item.
+        if (source->itemData(index).toInt() == localVideoSource) chooseVideoFile();
     });
     auto fit = button("", "videoFit");
     fit->setIcon(icon("expand"));
@@ -249,24 +259,26 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     });
     connect(m_record, &QPushButton::clicked, this, [this, controller] {
         if (m_sampleIndex >= -1) { controller->toggleRecording(); return; }
-        if (m_recordPending) return;
-        if (m_recordingCamera) {
-            camera->stopRecording();
+        if (m_started || m_preparingCapture || m_recordingCamera || m_recordPending) return;
+        if (!m_recordDirectory.isEmpty()) {
+            m_recordDirectory.clear();
         } else {
-            QString dir = QFileDialog::getExistingDirectory(this, "选择录像保存目录",
+            const auto dir = QFileDialog::getExistingDirectory(this, "选择本次录像保存目录",
                 m_state->config.storagePath.isEmpty()
                     ? QStandardPaths::writableLocation(QStandardPaths::MoviesLocation)
                     : m_state->config.storagePath);
-            if (dir.isEmpty()) return;
-            if (!m_cameraFrame || !camera->startRecording(dir)) {
-                m_recordResult->setText("录像未开始，请确认相机正在出帧且没有正在进行的录像，然后重试。");
-                m_recordResult->show();
-                refreshRecordButton();
-                return;
+            if (!dir.isEmpty()) {
+                QTemporaryFile probe(QDir(dir).filePath(".motionDetecter-write-XXXXXX"));
+                if (probe.open()) {
+                    m_recordDirectory = dir;
+                    m_recordResult->clear();
+                    m_recordResult->hide();
+                } else {
+                    m_recordResult->setText("无法写入所选目录，请重新选择录像保存目录。");
+                    m_recordResult->show();
+                }
             }
-            m_recordResult->clear();
         }
-        m_recordPending = true;
         refreshRecordButton();
     });
     connect(camera, &CameraStream::recordingChanged, this, [this](const QJsonObject &r) {
@@ -281,10 +293,10 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
             m_recordResult->setText(QString("<a href=\"%1\">%2</a>").arg(href, caption));
             m_recordResult->setToolTip(file);
         } else if (state != "started") {
-            m_recordResult->setText(r["message"].toString("录像进程已退出").toHtmlEscaped());
+            m_recordResult->setText("录像失败：" + r["message"].toString("录像进程已退出").toHtmlEscaped());
         }
         m_recordResult->setVisible(m_sampleIndex < -1 && !m_recordResult->text().isEmpty());
-        refreshRecordButton();
+        refresh();
     });
     connect(s, &AppState::deviceChanged, this, &RealtimePage::refresh);
     connect(s, &AppState::detectionChanged, this, &RealtimePage::refresh);
@@ -299,9 +311,14 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
 }
 void RealtimePage::refreshRecordButton() {
     if (m_sampleIndex >= -1) return;
-    m_record->setText(m_recordPending ? "处理中…" : m_recordingCamera ? "结束录像" : "录制 MP4");
-    m_record->setEnabled(!m_recordPending && (m_cameraFrame || m_recordingCamera));
-    m_record->setToolTip("将相机原图编码为 H.264，并保存逐帧时间索引");
+    m_record->setCheckable(true);
+    m_record->setChecked(!m_recordDirectory.isEmpty() || !m_pendingRecordDirectory.isEmpty() ||
+                         m_recordPending || m_recordingCamera);
+    m_record->setText(m_recordPending ? "正在启动录像…" : m_recordingCamera ? "正在录像" :
+                      m_record->isChecked() ? "已选录制" : "录制本次");
+    m_record->setEnabled(!m_started && !m_preparingCapture && !m_recordPending && !m_recordingCamera);
+    const auto directory = m_recordDirectory.isEmpty() ? m_pendingRecordDirectory : m_recordDirectory;
+    m_record->setToolTip(directory.isEmpty() ? "开始采集前选择是否录制本次，并确认目录" : directory);
 }
 void RealtimePage::setInferencePreview(bool enabled) {
     m_inferencePreview = enabled;
@@ -319,24 +336,69 @@ void RealtimePage::connectCamera(bool phone, int deviceIndex) {
         if (m_sampleIndex == -2) disconnectCamera();
         m_pcIndex = deviceIndex;
     }
-    int index = m_source->findData(phone ? -3 : -2);
+    int index = m_source->findData(phone ? networkCameraSource : -2);
     if (index < 0) return;
     if (m_source->currentIndex() != index) m_source->setCurrentIndex(index);
-    else if (!m_started) toggleCamera();
+    startCapture(m_useOnnx->isChecked());
 }
-bool RealtimePage::openVideoFile(const QString &path) {
-    if (!QFileInfo(path).isFile()) return false;
-    m_videoPath = QFileInfo(path).absoluteFilePath();
-    m_openingVideoFile = true;
-    if (m_sampleIndex == -5) {
-        emit sourceChangeRequested(true);
-        camera->stop(); m_started = false; toggleCamera();
-    } else m_source->setCurrentIndex(m_source->findData(-5));
-    m_openingVideoFile = false;
-    return m_started;
+bool RealtimePage::openVideoFile(const QString &path, bool useOnnx) {
+    if (!selectVideoFile(path)) return false;
+    startCapture(useOnnx);
+    return m_preparingCapture || m_started;
+}
+bool RealtimePage::selectVideoFile(const QString &path) {
+    const QFileInfo file(path);
+    if (!file.isFile() || m_recordPending || m_recordingCamera) return false;
+    m_videoPath = file.absoluteFilePath();
+    {
+        QSignalBlocker block(m_source);
+        m_source->setCurrentIndex(m_source->findData(localVideoSource));
+    }
+    switchSource(localVideoSource);
+    return true;
+}
+void RealtimePage::chooseVideoFile() {
+    const auto directory = m_videoPath.isEmpty() ? QString() : QFileInfo(m_videoPath).absolutePath();
+    const auto path = QFileDialog::getOpenFileName(this, "选择待识别的视频", directory,
+                                                   "视频 (*.mp4 *.mov *.avi *.mkv)");
+    if (!path.isEmpty() && selectVideoFile(path)) return;
+    QSignalBlocker block(m_source);
+    m_source->setCurrentIndex(m_source->findData(m_sampleIndex));
+}
+void RealtimePage::switchSource(int source) {
+    const bool live = source < -1;
+    const bool localVideo = source == localVideoSource;
+    const bool replacingLocalVideo = localVideo && m_sampleIndex == localVideoSource;
+    emit sourceChangeRequested(live);
+    camera->stop();
+    emit captureSourceChanged({});
+    m_started = false;
+    m_preparingCapture = false;
+    m_pendingRecordDirectory.clear();
+    m_pairing = {};
+    m_captureSession.clear();
+    m_frameId = m_frameTime = -1;
+    m_sampleIndex = source;
+    m_replaceVideo->setVisible(localVideo);
+    if (localVideo || source == networkCameraSource)
+        findChild<QPushButton *>("videoFit")->setChecked(true);
+    video->setCameraMode(live);
+    m_cameraFrame = false;
+    m_recordResult->setVisible(live && !m_recordResult->text().isEmpty());
+    m_sourceNote->setToolTip(localVideo ? m_videoPath : QString());
+    if (localVideo) video->showCameraStatus("视频已选好，点击“开始采集”播放");
+    setSourceNote(live ? "等待开始采集" : "姿态样例");
+    if (!replacingLocalVideo) emit cameraModeChanged(live);
+    refresh();
+    if (source == demoSource) startCapture(false);
+}
+void RealtimePage::setSourceNote(const QString &status) {
+    m_sourceNote->setText(m_sampleIndex == localVideoSource
+                             ? QString("%1 · %2").arg(QFileInfo(m_videoPath).fileName(), status)
+                             : status);
 }
 void RealtimePage::disconnectCamera() {
-    if (m_sampleIndex < -1 && m_started) toggleCamera();
+    if (cameraSelected() && (m_started || m_preparingCapture)) toggleCamera();
 }
 void RealtimePage::selectPoseOnly() {
     // The caller already loaded the next replay; don't clear it as a user source switch.
@@ -344,50 +406,90 @@ void RealtimePage::selectPoseOnly() {
     if (cameraSelected()) m_source->setCurrentIndex(0);
 }
 void RealtimePage::toggleCamera() {
-    if (m_started) {
+    if (m_started || m_preparingCapture) {
+        m_preparingCapture = false;
+        m_pendingRecordDirectory.clear();
         camera->stop();
         m_pairing = {};
         m_started = false;
         emit camera->statusChanged("已停止采集");
         emit captureSourceChanged({});
+        refresh();
     } else {
-        QString deviceId = m_sampleIndex == -5 ? QUrl::fromLocalFile(m_videoPath).toString() : m_sampleIndex == -4 ? "demo" : QString("usb:%1").arg(m_pcIndex);
-        const bool rtsp = m_sampleIndex == -3 && m_state->config.networkProtocol == "RTSP";
-        if (rtsp) {
-            bool ok = false;
-            const QString address = QInputDialog::getText(window(),"连接网络摄像头","摄像头的 RTSP 地址",
-                                                         QLineEdit::Normal,{},&ok).trimmed();
-            if (!ok || address.isEmpty()) return;
-            const QUrl url(address,QUrl::StrictMode);
-            if (url.scheme()!="rtsp" || !url.isValid() || url.host().isEmpty()) {
-                emit camera->statusChanged("请输入完整的 rtsp:// 摄像头地址");
-                return;
-            }
-            deviceId = address;
-        } else if (m_sampleIndex == -3) {
-            QStringList addresses;
-            for (const auto &a : QNetworkInterface::allAddresses())
-                if (a.protocol() == QAbstractSocket::IPv4Protocol && !a.isLoopback())
-                    addresses.append(a.toString());
-            bool ok = false;
-            m_phoneHost = QInputDialog::getItem(window(), "手机扫码", "手机可访问的电脑 Wi-Fi 地址",
-                                                addresses, qMax(0, addresses.indexOf(m_phoneHost)), true, &ok);
-            if (!ok || m_phoneHost.isEmpty()) return;
-            deviceId = "phone:"+m_phoneHost;
-        }
-        m_started = true;
-        applyCaptureSettings();
-        emit captureSourceChanged(m_sampleIndex == -5 ? "本地视频" : rtsp ? "RTSP 网络摄像头" : m_sampleIndex == -3 ? "手机摄像头" : "电脑摄像头");
-        if (m_sampleIndex == -2 || m_sampleIndex == -3) emit physicalCaptureStarting();
-        camera->connectDevice(deviceId);
-        camera->startStream();
+        startCapture(m_sampleIndex != demoSource && m_useOnnx->isChecked());
     }
+}
+void RealtimePage::startCapture(bool useOnnx) {
+    if (m_started || m_preparingCapture || m_recordPending || m_recordingCamera) return;
+    if (m_sampleIndex == localVideoSource && !QFileInfo(m_videoPath).isFile()) {
+        setSourceNote("请先选择可读取的本地视频。");
+        return;
+    }
+    if (!useOnnx) {
+        if (m_sampleIndex != demoSource) emit previewOnlyRequested();
+        startCamera();
+        return;
+    }
+    m_preparingCapture = true;
+    setSourceNote("正在准备 ONNX 姿态模型…");
+    refresh();
+    emit capturePreparationRequested();
+}
+void RealtimePage::finishCapturePreparation(bool ready) {
+    if (!m_preparingCapture) return;
+    m_preparingCapture = false;
+    if (ready) startCamera();
+    else {
+        setSourceNote("ONNX 未就绪，请检查检测配置。关闭姿态识别后可仅预览。");
+        refresh();
+    }
+}
+void RealtimePage::startCamera() {
+    QString deviceId = m_sampleIndex == localVideoSource
+                           ? QUrl::fromLocalFile(m_videoPath).toString(QUrl::FullyEncoded)
+                           : m_sampleIndex == demoSource ? "demo" : QString("usb:%1").arg(m_pcIndex);
+    const bool rtsp = m_sampleIndex == networkCameraSource && m_state->config.networkProtocol == "RTSP";
+    if (rtsp) {
+        bool ok = false;
+        const QString address = QInputDialog::getText(window(),"连接网络摄像头","摄像头的 RTSP 地址",
+                                                     QLineEdit::Normal,{},&ok).trimmed();
+        if (!ok || address.isEmpty()) { refresh(); return; }
+        const QUrl url(address,QUrl::StrictMode);
+        if (url.scheme()!="rtsp" || !url.isValid() || url.host().isEmpty()) {
+            emit camera->statusChanged("请输入完整的 rtsp:// 摄像头地址");
+            refresh();
+            return;
+        }
+        deviceId = address;
+    } else if (m_sampleIndex == networkCameraSource) {
+        QStringList addresses;
+        for (const auto &a : QNetworkInterface::allAddresses())
+            if (a.protocol() == QAbstractSocket::IPv4Protocol && !a.isLoopback())
+                addresses.append(a.toString());
+        bool ok = false;
+        m_phoneHost = QInputDialog::getItem(window(), "手机扫码", "手机可访问的电脑 Wi-Fi 地址",
+                                            addresses, qMax(0, addresses.indexOf(m_phoneHost)), true, &ok);
+        if (!ok || m_phoneHost.isEmpty()) { refresh(); return; }
+        deviceId = "phone:"+m_phoneHost;
+    }
+    m_started = true;
+    m_pendingRecordDirectory = std::exchange(m_recordDirectory, QString());
+    applyCaptureSettings();
+    emit captureSourceChanged(m_sampleIndex == localVideoSource ? "本地视频" : rtsp ? "RTSP 网络摄像头" : m_sampleIndex == networkCameraSource ? "手机摄像头" : "电脑摄像头");
+    if (!camera->connectDevice(deviceId)) {
+        m_started = false;
+        emit captureSourceChanged({});
+        emit camera->statusChanged("无法打开所选的采集来源");
+    } else if (!camera->startStream()) {
+        m_started = false;
+    }
+    if (!m_started) m_pendingRecordDirectory.clear();
     refresh();
 }
 void RealtimePage::applyCaptureSettings() {
     const auto &config = m_state->config;
     const auto parts = config.resolution.split(QChar(0x00d7));
-    const int networkIndex = m_source->findData(-3);
+    const int networkIndex = m_source->findData(networkCameraSource);
     if (networkIndex >= 0) m_source->setItemText(networkIndex, config.networkProtocol=="RTSP" ? "RTSP 摄像头" : "手机扫码");
     camera->setCaptureSettings(QSize(parts.value(0).trimmed().toInt(),parts.value(1).trimmed().toInt()),
                                config.fps,config.adaptiveQuality);
@@ -398,7 +500,14 @@ void RealtimePage::refresh() {
     const auto exercise = m_state->exercise;
     const bool pushUp = exercise == motion::Exercise::PushUp;
     const bool lunge = motion::isLunge(exercise);
-    m_exercise->setEnabled(!m_started && !m_realtime->active() && !m_recordPending && !m_recordingCamera);
+    const bool captureLocked = m_preparingCapture || (m_started && m_sampleIndex != demoSource);
+    if (m_state->captureSettingsLocked != captureLocked) {
+        m_state->captureSettingsLocked = captureLocked;
+        emit m_state->captureSettingsLockChanged();
+    }
+    m_useOnnx->setEnabled(!m_started && !m_preparingCapture && !m_recordPending && !m_recordingCamera);
+    m_exercise->setEnabled(!m_started && !m_preparingCapture && !m_realtime->active() &&
+                           !m_recordPending && !m_recordingCamera);
     const auto primary = primaryExerciseAngle(exercise);
     const auto companion = pushUp || lunge ? secondaryExerciseAngle(exercise) : core::JointAngle::RightHip;
     const core::JointAngle channels[] = {core::JointAngle::LeftHip,
@@ -422,11 +531,12 @@ void RealtimePage::refresh() {
         : "完整深蹲：左膝≥160° → ≤120° → ≥160°，周期至少0.5秒");
     m_kneeProgress->setVisible(!capture || live);
     if (capture) {
-        m_source->setEnabled(true);
+        m_source->setEnabled(!m_recordPending && !m_recordingCamera);
+        m_replaceVideo->setEnabled(!m_recordPending && !m_recordingCamera);
         refreshRecordButton();
         for (const auto &pair : m_angleValues) pair.second->setText("—");
-        m_detect->setText(m_started ? "停止采集" : "开始采集");
-        m_detect->setEnabled(true);
+        m_detect->setText(m_preparingCapture ? "取消启动" : m_started ? "停止采集" : "开始采集");
+        m_detect->setEnabled(m_preparingCapture || m_started || (!m_recordPending && !m_recordingCamera));
         m_confidence->setText(QString::number(m_state->config.confidence, 'f', 2));
         video->setMirror(m_state->config.mirror);
         if (!live) {
@@ -488,6 +598,7 @@ void RealtimePage::refresh() {
         if (!capture) m_sourceNote->setText(m_realtime->sourceName());
     }
     if (capture) return;
+    m_record->setCheckable(false);
     m_detect->setText(live ? (m_state->detecting ? "停止检测" : "开始检测")
                            : (m_state->detecting ? "停止样例" : "开始样例检测"));
     m_detect->setEnabled(m_state->connected);

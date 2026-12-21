@@ -351,7 +351,7 @@ class UiTests : public QObject {
         w.realtime()->onPoseReady(livePose(800, 170), oldToken);
         QVERIFY(!w.realtime()->pose().detected);
         QTRY_VERIFY_WITH_TIMEOUT(frames.size() >= 3, 10000);
-        QVERIFY(page->findChild<QPushButton *>("toggleRecording")->isEnabled());
+        QVERIFY(!page->findChild<QPushButton *>("toggleRecording")->isEnabled());
         const auto session = frames.last()[1].toString();
         page->disconnectCamera();
         const auto count = frames.size();
@@ -434,38 +434,40 @@ class UiTests : public QObject {
         auto page = window.findChild<RealtimePage *>();
         auto source = page->findChild<QComboBox *>("poseSampleSource");
         auto record = page->findChild<QPushButton *>("toggleRecording");
+        auto start = page->findChild<QPushButton *>("toggleDetection");
         QJsonObject result;
         connect(page->camera, &CameraStream::recordingChanged, this,
                 [&](const QJsonObject &event){ result = event; });
-        // Both selections occur before the child announces ready. Only demo starts.
         source->setCurrentIndex(source->findData(-4));
-        page->camera->start("demo");
-        QTRY_VERIFY_WITH_TIMEOUT(record->isEnabled(), 10000);
-        QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
-        QTimer::singleShot(150, [&] {
+        QTRY_COMPARE_WITH_TIMEOUT(page->camera->deviceInfo().state, camera::ConnectionState::Streaming, 10000);
+        QVERIFY(!record->isEnabled());
+        QVERIFY(result.isEmpty());
+        start->click();
+        QVERIFY(record->isEnabled());
+        const bool nativeDialogsDisabled = qApp->testAttribute(Qt::AA_DontUseNativeDialogs);
+        qApp->setAttribute(Qt::AA_DontUseNativeDialogs);
+        const auto restoreDialogs = qScopeGuard([nativeDialogsDisabled] {
+            qApp->setAttribute(Qt::AA_DontUseNativeDialogs, nativeDialogsDisabled);
+        });
+        QTimer::singleShot(0, page, [&] {
             auto picker = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
             QVERIFY(picker);
-            page->camera->stop();
+            picker->reject();
+        });
+        QTest::mouseClick(record, Qt::LeftButton);
+        QVERIFY(!record->isChecked());
+        QTimer::singleShot(0, page, [&] {
+            auto picker = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+            QVERIFY(picker);
             QFileInfo chosen(dir.path());
             picker->setDirectory(chosen.absolutePath());
             picker->selectFile(chosen.fileName());
             picker->QDialog::accept();
         });
         QTest::mouseClick(record, Qt::LeftButton);
-        QVERIFY(page->findChild<QLabel *>("cameraRecordingResult")->text().contains("录像未开始"));
-        QVERIFY(record->text() != "处理中…");
-        page->camera->start("demo");
-        QTRY_VERIFY_WITH_TIMEOUT(record->isEnabled(), 10000);
-        QTimer::singleShot(150, [&] {
-            auto picker = qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
-            QVERIFY(picker);
-            QFileInfo chosen(dir.path());
-            picker->setDirectory(chosen.absolutePath());
-            picker->selectFile(chosen.fileName());
-            picker->QDialog::accept();
-        });
-        QTest::mouseClick(record, Qt::LeftButton);
-        QVERIFY(!page->camera->startRecording(dir.path()));
+        QVERIFY(record->isChecked());
+        QVERIFY(result.isEmpty());
+        start->click();
         QTRY_COMPARE_WITH_TIMEOUT(result["state"].toString(), QString("started"), 10000);
         QVERIFY(!page->camera->startRecording(dir.path()));
         const QString token = window.beginRealtimeInput("录像角度联测");
@@ -475,7 +477,7 @@ class UiTests : public QObject {
         });
         QTest::qWait(1200);
         snapshot(window,"camera-recording");
-        QTest::mouseClick(record, Qt::LeftButton);
+        QTest::mouseClick(start, Qt::LeftButton);
         QTRY_COMPARE_WITH_TIMEOUT(result["state"].toString(), QString("finished"), 10000);
         const QFileInfo file(result["path"].toString());
         QVERIFY(file.size() > 1000);
@@ -714,6 +716,8 @@ class UiTests : public QObject {
             dialog->accept();
         });
         source->setCurrentIndex(source->findData(-3));
+        page->findChild<QCheckBox *>("captureOnnx")->setChecked(false);
+        page->findChild<QPushButton *>("toggleDetection")->click();
         QTRY_VERIFY_WITH_TIMEOUT(completed >= 2, 300000);
         source->setCurrentIndex(0);
     }
@@ -742,6 +746,8 @@ class UiTests : public QObject {
             ++count;
         });
         source->setCurrentIndex(source->findData(-2));
+        page->findChild<QCheckBox *>("captureOnnx")->setChecked(false);
+        toggle->click();
         QString previous;
         for (int run = 0; run < 2; ++run) {
             QTRY_VERIFY_WITH_TIMEOUT(count >= 30, 15000);
@@ -1540,6 +1546,61 @@ class UiTests : public QObject {
             QApplication::processEvents();
             QCOMPARE(w.size(), QSize(1100, 740));
             QVERIFY(w.pages()->contentsRect().contains(w.pages()->currentWidget()->geometry()));
+        }
+    }
+    void phonePreviewFitsFullFrame_data() {
+        QTest::addColumn<QSize>("frameSize");
+        QTest::newRow("portrait") << QSize(360, 640);
+        QTest::newRow("landscape") << QSize(1280, 720);
+    }
+    void phonePreviewFitsFullFrame() {
+        QFETCH(QSize, frameSize);
+        QTemporaryDir dir;
+        MainWindow window(dir.path());
+        window.resize(window.minimumSize());
+        window.show();
+        auto page = window.findChild<RealtimePage *>();
+        auto fit = page->findChild<QPushButton *>("videoFit");
+        QVERIFY(fit && !fit->isChecked());
+        auto source = page->findChild<QComboBox *>("poseSampleSource");
+        QVERIFY(source);
+        source->setCurrentIndex(source->findData(-3));
+        QVERIFY(fit->isChecked());
+
+        QImage frame(frameSize, QImage::Format_RGB32);
+        frame.fill(Qt::darkGray);
+        {
+            QPainter painter(&frame);
+            painter.fillRect(QRect(0, 0, frame.width(), frame.height() / 8), Qt::red);
+            painter.fillRect(QRect(0, frame.height() * 7 / 8, frame.width(), frame.height() / 8), Qt::blue);
+            painter.fillRect(QRect(0, 0, frame.width() / 8, frame.height()), Qt::green);
+            painter.fillRect(QRect(frame.width() * 7 / 8, 0, frame.width() / 8, frame.height()), Qt::yellow);
+        }
+        auto video = page->video;
+        video->setOverlay(true, false);
+        video->showCameraImage(frame);
+        core::PoseResult pose;
+        pose.detected = true;
+        pose.keypoints.resize(core::kKeypointCount);
+        pose.keypoints[core::kpLeftShoulder] = {.27f, .63f, 1.f, true};
+        video->setPose(pose);
+        const auto fitted = video->imageRect();
+        QVERIFY(!fitted.isEmpty());
+        QVERIFY(QRectF(video->rect()).adjusted(-.001, -.001, .001, .001).contains(fitted));
+        QVERIFY(qAbs(fitted.width() / fitted.height() - frame.width() / qreal(frame.height())) < .001);
+
+        for (const bool mirrored : {false, true}) {
+            video->setMirror(mirrored);
+            const auto picture = video->grab().toImage();
+            const auto sample = [&](const QPointF &position) {
+                const auto pixel = (video->mapPoint(position) * picture.devicePixelRatio()).toPoint();
+                return picture.pixelColor(pixel);
+            };
+            QCOMPARE(sample({.50, .03}), QColor(Qt::red));
+            QCOMPARE(sample({.50, .97}), QColor(Qt::blue));
+            QCOMPARE(sample({.03, .50}), QColor(Qt::green));
+            QCOMPARE(sample({.97, .50}), QColor(Qt::yellow));
+            QCOMPARE(sample({.27, .63}), Cyan);
         }
     }
     void videoMirrorUsesSameImageTransform() {

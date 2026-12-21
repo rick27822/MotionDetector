@@ -21,6 +21,7 @@ class RecordingPlayer : public QObject {
     QJsonObject anglesDeg() const { return angles; }
   signals:
     void opened(int ms);
+    void seeking();
     void frameReady(const QImage &, int ms, qint64 sourceFrameId, qint64 captureMs);
     void playingChanged(bool playing);
     void failed(const QString &message);

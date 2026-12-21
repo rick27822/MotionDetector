@@ -4,9 +4,7 @@
 #include "modules/ui/theme/Theme.h"
 #include <QApplication>
 #include <QCommandLineParser>
-#include <QPushButton>
 #include <cstdio>
-#include <memory>
 
 int main(int argc, char *argv[]) {
     QApplication app(argc, argv);
@@ -25,7 +23,7 @@ int main(int argc, char *argv[]) {
     parser.addOption({"page", "启动页 1~6", "number", "1"});
     parser.addOption({"recording", "启动时打开本地视频或已归档录像", "file"});
     parser.addOption({"video-input", "启动时打开本地视频进行姿态识别", "file"});
-    parser.addOption({"start-onnx", "本地视频出帧后启动已配置的 ONNX 姿态模型"});
+    parser.addOption({"start-onnx", "加载已配置的 ONNX 姿态模型后再开始播放本地视频"});
     parser.process(app);
 
     if (parser.isSet("start-onnx") && !parser.isSet("video-input")) {
@@ -43,17 +41,7 @@ int main(int argc, char *argv[]) {
 
     if (parser.isSet("video-input")) {
         auto *page = window.findChild<ui::RealtimePage *>();
-        if (parser.isSet("start-onnx")) {
-            auto started = std::make_shared<bool>(false);
-            QObject::connect(page->camera, &camera::ICameraSource::connectionStateChanged, &window,
-                             [&, started](camera::ConnectionState state) {
-                                 if (state == camera::ConnectionState::Streaming && !*started) {
-                                     *started = true;
-                                     window.findChild<QPushButton *>("startOnnxPose")->click();
-                                 }
-                             });
-        }
-        if (!page->openVideoFile(parser.value("video-input"))) return 2;
+        if (!page->openVideoFile(parser.value("video-input"), parser.isSet("start-onnx"))) return 2;
         window.navigate(ui::PageId::Realtime);
     }
     if (parser.isSet("recording")) {

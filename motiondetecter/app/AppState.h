@@ -22,6 +22,12 @@ struct UiConfig {
                                  "左髋", "右髋", "左膝", "右膝", "左踝", "右踝"};
     QJsonObject toJson() const;
     static bool fromJson(const QJsonObject &, UiConfig &, QString &error);
+    bool samePoseSettings(const UiConfig &other) const {
+        return confidence == other.confidence && smoothing == other.smoothing &&
+               interpolate == other.interpolate && nose == other.nose && threads == other.threads &&
+               poseModelPath == other.poseModelPath && poseRuntimePath == other.poseRuntimePath &&
+               enabledPoints == other.enabledPoints;
+    }
 };
 struct DemoSession {
     QString id, name, date, status = "样例会话";
@@ -50,6 +56,7 @@ class AppState : public QObject {
     bool realtimeInput = false;
     bool cameraInput = false, cameraStreaming = false;
     bool captureRecording = false;
+    bool captureSettingsLocked = false;
     QString cameraName, cameraDetail;
     QString poseStatus = "等待启动姿态服务";
     bool showSkeleton = true, showAngles = true;
@@ -61,6 +68,7 @@ class AppState : public QObject {
     void deviceChanged();
     void detectionChanged();
     void cameraChanged();
+    void captureSettingsLockChanged();
     void poseChanged();
     void sessionsChanged();
     void sessionChanged();
