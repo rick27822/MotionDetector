@@ -89,6 +89,10 @@ StoreResult SessionStore::validate(const QJsonObject& d) {
     if(base.size()!=2 || !integer(base[0],1) || !integer(base[1],1)) return bad("视频timeBase无效");
     if(d.contains("analysisRule") && !d["analysisRule"].isObject()) return bad("analysisRule必须为对象");
     if(d.contains("actionScoringRule") && !d["actionScoringRule"].isObject()) return bad("actionScoringRule必须为对象");
+    if(d.contains("actionType")) {
+        const auto id = d["actionType"].toString();
+        if(id != exerciseId(exerciseFromId(id.toStdString()))) return bad("会话动作类型无效");
+    }
     if(d.contains("scoringHistory") && !d["scoringHistory"].isArray()) return bad("scoringHistory必须为数组");
     const auto frames=d["frames"].toArray(),poses=d["poses"].toArray();
     if(frames.isEmpty() || frames.size()>100000 || poses.size()>frames.size()) return bad("短片段帧数必须为1至100000，姿态不能多于帧数");
@@ -192,11 +196,10 @@ StoreResult SessionStore::analyzeSession(const QString& id,const QJsonObject& ru
     out=metrics; return {};
 }
 StoreResult SessionStore::scoreSession(const QString& id,const QJsonObject& rule,QJsonObject& out) {
-    QJsonObject normalized,document;
-    const auto checked=normalizeActionScoringRule(rule,normalized);if(!checked.ok())return checked;
+    QJsonObject document;
     const auto loaded=loadSession(id,document);if(!loaded.ok())return loaded;
     QJsonObject scored;
-    const auto calculated=calculateActionScores(document,normalized,scored);if(!calculated.ok())return calculated;
+    const auto calculated=calculateActionScores(document,rule,scored);if(!calculated.ok())return calculated;
     const auto old=document["metrics"].toObject()["scoring"].toObject();
     if(!old.isEmpty() && old["ruleHash"]!=scored["ruleHash"]) {
         auto history=document["scoringHistory"].toArray();
@@ -204,7 +207,7 @@ StoreResult SessionStore::scoreSession(const QString& id,const QJsonObject& rule
         while(history.size()>40)history.removeFirst();
         document["scoringHistory"]=history;
     }
-    document["actionScoringRule"]=normalized;
+    document["actionScoringRule"]=scored["rule"];
     const auto saved=saveSession(document);if(!saved.ok())return saved;
     return loadSession(id,out);
 }

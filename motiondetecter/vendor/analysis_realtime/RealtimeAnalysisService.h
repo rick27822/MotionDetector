@@ -62,27 +62,44 @@ public:
         lastMs_ = pose.timestampMs;
         // Keep last known ID even when an intermediate frame has no frame identity.
         if (pose.frameId >= 0) lastFrame_ = pose.frameId;
-        if (!usable(pose.leftKnee)) {
+        const bool pushUp = config_.pushUp;
+        const bool lunge = config_.lunge;
+        const auto primary = pushUp ? pose.leftElbow : config_.rightLead ? pose.rightKnee : pose.leftKnee;
+        const auto rearKnee = config_.rightLead ? pose.leftKnee : pose.rightKnee;
+        if (!usable(primary) || (lunge && !usable(rearKnee))) {
             interrupt(); return output(RealtimeHintCode::DataLost,
-                "左膝数据不可用，请回到检测范围", RealtimeStatus::NoData);
+                lunge ? "请调整机位，让前后双膝都保持可见" :
+                pushUp ? "左肘不可见，请让左侧朝向镜头" : "左膝数据不可用，请回到检测范围",
+                RealtimeStatus::NoData);
         }
-        const double angle = pose.leftKnee.degrees;
+        if (pushUp && usable(pose.trunk, 90) && pose.trunk.degrees < 45) {
+            interrupt();
+            return output(RealtimeHintCode::WaitingForStanding, "请先进入俯撑姿势");
+        }
+        const double angle = primary.degrees;
+        const bool atBottom = angle <= config_.bottomDeg &&
+                              (!lunge || rearKnee.degrees <= config_.rearBottomDeg);
+        const char* ready = lunge ? "保持前后站距，可以下蹲" :
+                            pushUp ? "已就绪，可以屈肘下放" : "已就绪，可以开始下蹲";
+        const char* bottom = lunge ? "双膝已达到下蹲阈值，可以起身" :
+                             pushUp ? "已到下放阈值，可以推起" : "已到下蹲阈值，可以起身";
         RealtimeHintCode code = RealtimeHintCode::WaitingForStanding;
-        const char* message = "请先站立，准备开始";
+        const char* message = lunge ? "请前后站立，先伸展前腿" :
+                              pushUp ? "请先伸直手臂，准备开始" : "请先站立，准备开始";
         if (phase_ == Phase::Unarmed) {
             if (angle >= config_.standingDeg) {
                 phase_ = Phase::Standing; startMs_ = pose.timestampMs;
-                code = RealtimeHintCode::Ready; message = "已就绪，可以开始下蹲";
+                code = RealtimeHintCode::Ready; message = ready;
             }
         } else if (phase_ == Phase::Standing) {
             if (angle >= config_.standingDeg) {
                 startMs_ = pose.timestampMs;
-                code = RealtimeHintCode::Ready; message = "已就绪，可以开始下蹲";
+                code = RealtimeHintCode::Ready; message = ready;
             } else {
-                phase_ = Phase::Moving; bottomSeen_ = angle <= config_.bottomDeg;
+                phase_ = Phase::Moving; bottomSeen_ = atBottom;
                 direction_ = RealtimeHintCode::Descending;
                 code = bottomSeen_ ? RealtimeHintCode::Bottom : direction_;
-                message = bottomSeen_ ? "已到下蹲阈值，可以起身" : "正在下蹲";
+                message = bottomSeen_ ? bottom : pushUp ? "正在下放" : "正在下蹲";
             }
         } else if (angle >= config_.standingDeg) {
             if (bottomSeen_ && pose.timestampMs-startMs_ >= config_.minCycleMs) {
@@ -91,15 +108,16 @@ public:
                 code = RealtimeHintCode::IncompleteRep; message = "本次未满足计次条件，请重新开始";
             }
             phase_ = Phase::Standing; bottomSeen_ = false; startMs_ = pose.timestampMs;
-        } else if (angle <= config_.bottomDeg) {
+        } else if (atBottom) {
             bottomSeen_ = true; code = RealtimeHintCode::Bottom;
-            message = "已到下蹲阈值，可以起身";
+            message = bottom;
         } else {
             const double delta = angle-lastAngle_;
             if (delta >= config_.directionDeltaDeg) direction_ = RealtimeHintCode::Rising;
             else if (delta <= -config_.directionDeltaDeg) direction_ = RealtimeHintCode::Descending;
             code = direction_;
-            message = code == RealtimeHintCode::Rising ? "正在起身" : "正在下蹲";
+            message = pushUp ? (code == RealtimeHintCode::Rising ? "正在推起" : "正在下放")
+                             : (code == RealtimeHintCode::Rising ? "正在起身" : "正在下蹲");
         }
         lastAngle_ = angle;
         auto r = output(code, message);
@@ -114,7 +132,8 @@ public:
         if (lastMs_ < 0) return output(RealtimeHintCode::WaitingForStanding, "等待姿态数据", RealtimeStatus::NoData);
         if (nowMs-lastMs_ > config_.maxGapMs) {
             interrupt(); return output(RealtimeHintCode::DataLost,
-                "姿态数据已中断，恢复后请重新站立", RealtimeStatus::NoData);
+                config_.pushUp ? "姿态数据已中断，请重新伸直手臂" : "姿态数据已中断，恢复后请重新站立",
+                RealtimeStatus::NoData);
         }
         auto r = current_; r.repCompleted = false; return r;
     }

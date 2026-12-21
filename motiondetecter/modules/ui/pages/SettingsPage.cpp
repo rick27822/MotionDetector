@@ -1,9 +1,12 @@
 #include "SettingsPage.h"
+#include <QAbstractTextDocumentLayout>
 #include <QDir>
 #include <QFileDialog>
 #include <QSaveFile>
 #include <QScrollArea>
 #include <QTemporaryFile>
+#include <QTextEdit>
+#include <QtMath>
 namespace ui {
 SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     : QWidget(p), m_state(s), m_controller(c) {
@@ -24,23 +27,15 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     right->setContentsMargins(0, 0, 0, 0);
     right->setSpacing(20);
     auto general = new CardWidget("通用");
-    general->setFixedHeight(211);
+    general->setFixedHeight(145);
     general->body->setSpacing(4);
     auto lang = button("简体中文");
     lang->setEnabled(false);
     lang->setToolTip("阶段一提供简体中文界面");
     auto theme = button("深色（专业）");
     theme->setEnabled(false);
-    auto boot = new ToggleField("开机自动启动");
-    boot->setEnabled(false);
-    boot->setToolTip("系统启动服务未实现");
-    auto update = new ToggleField("有新版本时提醒我");
-    update->setEnabled(false);
-    update->setToolTip("更新服务未实现");
     general->body->addWidget(row("界面语言", lang));
     general->body->addWidget(row("界面主题", theme));
-    general->body->addWidget(row("开机自动启动", boot));
-    general->body->addWidget(row("有新版本时提醒我", update));
     left->addWidget(general);
     auto camera = new CardWidget("摄像头与推流");
     camera->setFixedHeight(246);
@@ -83,38 +78,53 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     m_threads->setObjectName("inferenceThreads");
     m_threads->setRange(1, 16);
     m_threads->setFixedWidth(72);
-    auto gpu = new ToggleField("GPU 硬件加速");
-    gpu->setEnabled(false);
-    gpu->setToolTip("没有 GPU 后端能力，不能启用");
     inference->body->addWidget(row("推理设备", backend));
     inference->body->addWidget(row("CPU 推理线程数", m_threads));
-    inference->body->addWidget(row("GPU 硬件加速", gpu));
     right->addWidget(inference);
+    auto ai = new CardWidget("AI 动作建议");
+    ai->setFixedHeight(242);
+    ai->body->setSpacing(5);
+    m_aiBaseUrl = new QLineEdit;
+    m_aiBaseUrl->setObjectName("aiBaseUrl");
+    m_aiBaseUrl->setPlaceholderText("https://api.openai.com/v1");
+    m_aiModel = new QLineEdit;
+    m_aiModel->setObjectName("aiModel");
+    m_aiModel->setPlaceholderText("gpt-4o-mini");
+    m_aiKey = new QLineEdit;
+    m_aiKey->setObjectName("aiApiKey");
+    m_aiKey->setEchoMode(QLineEdit::Password);
+    m_aiKey->setPlaceholderText("sk-…");
+    ai->body->addWidget(row("接口地址", m_aiBaseUrl));
+    ai->body->addWidget(row("模型名称", m_aiModel));
+    ai->body->addWidget(row("API Key", m_aiKey));
+    auto aiNote = label("分析页会把当前会话的动作指标发送到此 OpenAI 兼容接口。Key 保存在本机配置文件中。", true);
+    aiNote->setWordWrap(true);
+    aiNote->setStyleSheet("font-size:10px;color:#A1A1AA;");
+    ai->body->addWidget(aiNote);
+    right->addWidget(ai);
     auto storage = new CardWidget("数据与存储");
-    storage->setFixedHeight(173);
-    m_path = button("选择目录", "storageDirectory", "link");
-    m_path->setFixedWidth(170);
+    storage->body->setSpacing(8);
+    m_path = button("更改目录", "storageDirectory");
     storage->body->addWidget(row("录像与导出默认目录", m_path));
-    storage->body->addWidget(label("样例导出格式", true));
-    auto formats = new QHBoxLayout;
-    auto csv = button("CSV", {}, "primary");
-    auto json = button("JSON");
-    auto mp4 = button("MP4 视频");
-    csv->setEnabled(false);
-    json->setEnabled(false);
-    mp4->setEnabled(false);
-    mp4->setToolTip("在实时检测页选择相机输入后，使用“录制 MP4”保存视频。");
-    formats->addWidget(csv);
-    formats->addWidget(json);
-    formats->addWidget(mp4);
-    storage->body->addLayout(formats);
+    m_storagePath = new QTextEdit;
+    m_storagePath->setObjectName("currentStorageDirectory");
+    m_storagePath->setReadOnly(true);
+    m_storagePath->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_storagePath->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_storagePath->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    m_storagePath->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+    m_storagePath->setAccessibleName("当前录像与导出默认目录");
+    m_storagePath->setStyleSheet("QTextEdit { color:#00E5FF; background:transparent; border:0; }");
+    m_storagePath->document()->setDocumentMargin(0);
+    connect(m_storagePath->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
+            m_storagePath, [path = m_storagePath](const QSizeF &size) {
+                path->setFixedHeight(qMax(path->fontMetrics().lineSpacing(), qCeil(size.height())));
+            });
+    storage->body->addWidget(m_storagePath);
     right->addWidget(storage);
     auto about = new CardWidget("关于");
-    about->setFixedHeight(130);
-    about->body->addWidget(row("版本", label("0.3.0 · 姿态接入", true)));
-    auto check = button("检查更新（尚未接入）");
-    check->setEnabled(false);
-    about->body->addWidget(check);
+    about->setFixedHeight(90);
+    about->body->addWidget(row("版本", label("0.6.0", true)));
     right->addWidget(about);
     right->addStretch();
     auto rightWidget = new QWidget;
@@ -133,6 +143,9 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     connect(m_threads, &QSpinBox::valueChanged, this, [this] { apply(); });
     connect(m_mirror, &QAbstractButton::toggled, this, [this] { apply(); });
     connect(m_adaptive, &QAbstractButton::toggled, this, [this] { apply(); });
+    connect(m_aiBaseUrl, &QLineEdit::editingFinished, this, [this] { apply(); });
+    connect(m_aiModel, &QLineEdit::editingFinished, this, [this] { apply(); });
+    connect(m_aiKey, &QLineEdit::editingFinished, this, [this] { apply(); });
     connect(m_path, &QPushButton::clicked, this, [this] {
         auto path = QFileDialog::getExistingDirectory(this, "选择录像与导出默认目录",
                                                       m_state->config.storagePath);
@@ -172,9 +185,10 @@ void SettingsPage::load() {
     m_mirror->setChecked(m_state->config.mirror);
     m_adaptive->setChecked(m_state->config.adaptiveQuality);
     m_protocol->setCurrentText(m_state->config.networkProtocol);
-    QString path = m_state->config.storagePath;
-    m_path->setText(QFontMetrics(m_path->font()).elidedText(path, Qt::ElideMiddle, 145));
-    m_path->setToolTip(path);
+    m_aiBaseUrl->setText(m_state->config.aiBaseUrl);
+    m_aiModel->setText(m_state->config.aiModel);
+    m_aiKey->setText(m_state->config.aiApiKey);
+    m_storagePath->setPlainText(QDir::toNativeSeparators(m_state->config.storagePath));
     m_loading = false;
 }
 void SettingsPage::apply() {
@@ -187,6 +201,9 @@ void SettingsPage::apply() {
     c.mirror = m_mirror->isChecked();
     c.adaptiveQuality = m_adaptive->isChecked();
     c.networkProtocol = m_protocol->currentText();
+    c.aiBaseUrl = m_aiBaseUrl->text().trimmed();
+    c.aiModel = m_aiModel->text().trimmed();
+    c.aiApiKey = m_aiKey->text();
     m_controller->apply(c);
 }
 } // namespace ui

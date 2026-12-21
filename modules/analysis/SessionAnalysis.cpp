@@ -7,6 +7,11 @@
 namespace motion {
 StoreResult calculateSessionMetrics(const QJsonObject& doc,const QJsonObject& rule,QJsonObject& out) {
     AnalysisConfig config;
+    config.exercise = exerciseFromId(doc["actionType"].toString().toStdString());
+    config.standingDeg = topAngle(config.exercise);
+    config.bottomDeg = bottomAngle(config.exercise);
+    const bool pushUp = config.exercise == Exercise::PushUp;
+    const bool lunge = isLunge(config.exercise);
     if(!rule.isEmpty()) {
         if(!rule.value("enabled").isBool()) return {StoreStatus::InvalidData,"评分规则必须声明enabled"};
         config.quality.enabled=rule.value("enabled").toBool();
@@ -57,7 +62,8 @@ StoreResult calculateSessionMetrics(const QJsonObject& doc,const QJsonObject& ru
     const auto& m=result.metrics;
     QJsonArray cycles;
     for(const auto& c:m.cycles) cycles.append(QJsonObject{{"startMs",qint64(c.startMs)},{"endMs",qint64(c.endMs)},
-        {"minKneeDeg",c.kneeMinDeg},{"maxKneeDeg",c.kneeMaxDeg},{"romDeg",c.kneeRomDeg}});
+        {lunge?"minFrontKneeDeg":pushUp?"minElbowDeg":"minKneeDeg",c.kneeMinDeg},
+        {lunge?"maxFrontKneeDeg":pushUp?"maxElbowDeg":"maxKneeDeg",c.kneeMaxDeg},{"romDeg",c.kneeRomDeg}});
     out={{"valid",m.valid},{"repCount",qint64(m.cycles.size())},{"ruleVersion",QString::fromStdString(m.ruleVersion)},
         {"grade",m.qualityScoreAvailable?QString::fromStdString(m.grade):QString("未评分")},
         {"maximum",m.valid?QJsonValue(m.kneeMaxDeg):QJsonValue()},
@@ -66,7 +72,7 @@ StoreResult calculateSessionMetrics(const QJsonObject& doc,const QJsonObject& ru
         {"peakSpeed",m.angularSpeedAvailable?QJsonValue(m.peakAngularSpeedDegPerSec):QJsonValue()},
         {"symmetry",m.symmetryAvailable?QJsonValue(m.symmetryScore):QJsonValue()},
         {"qualityScore",m.qualityScoreAvailable?QJsonValue(m.qualityScore):QJsonValue()},
-        {"cycles",cycles},{"engineeringRuleEnabled",config.quality.enabled},
+        {"cycles",cycles},{"engineeringRuleEnabled",config.exercise == Exercise::Squat && config.quality.enabled},
         {"ambiguousTimeFrames",ambiguousTimeFrames},
         {"unprocessedFrames",unprocessedFrames},
         {"analysisSamplingPolicy","observed poses; unsampled video frames skipped; invalid poses interrupt"},

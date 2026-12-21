@@ -1,5 +1,6 @@
 #pragma once
 #include "core/types.h"
+#include "../../modules/analysis/Exercise.h"
 #include <QJsonObject>
 #include <QObject>
 namespace ui {
@@ -13,6 +14,10 @@ struct UiConfig {
     int fps = 30, threads = 4;
     QString storagePath;
     QString poseModelPath, poseRuntimePath;
+    // OpenAI-compatible endpoint used by the optional AI action advisor.
+    QString aiApiKey;
+    QString aiBaseUrl = "https://api.openai.com/v1";
+    QString aiModel = "gpt-4o-mini";
     QStringList enabledPoints = {"左肩", "右肩", "左肘", "右肘", "左腕", "右腕",
                                  "左髋", "右髋", "左膝", "右膝", "左踝", "右踝"};
     QJsonObject toJson() const;
@@ -27,6 +32,7 @@ struct DemoSession {
     bool archived = false, loaded = true;
     QString sourceKind, videoPath;
     QJsonObject document;
+    motion::Exercise exercise = motion::Exercise::Squat;
     QString sourceLabel() const {
         if (sourceKind == "real-capture") return "实拍采集";
         if (sourceKind == "synthetic" || synthetic) return "合成样例";
@@ -38,17 +44,19 @@ class AppState : public QObject {
   public:
     explicit AppState(QObject *parent = nullptr) : QObject(parent) {}
     UiConfig config;
-    QString deviceId = "iphone", deviceName = "iPhone 15 Pro";
-    bool connected = true, detecting = true, recording = false;
+    motion::Exercise exercise = motion::Exercise::Squat;
+    QString deviceId, deviceName;
+    bool connected = false, detecting = false, recording = false;
     bool realtimeInput = false;
     bool cameraInput = false, cameraStreaming = false;
     bool captureRecording = false;
     QString cameraName, cameraDetail;
-    QString poseStatus = "姿态服务未启动";
+    QString poseStatus = "等待启动姿态服务";
     bool showSkeleton = true, showAngles = true;
-    QString sessionId = "sample-042";
+    QString sessionId;
     QVector<DemoSession> sessions;
   signals:
+    void exerciseChanged();
     void configChanged();
     void deviceChanged();
     void detectionChanged();

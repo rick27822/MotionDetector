@@ -62,7 +62,7 @@ Sidebar::Sidebar(AppState *state, QWidget *parent) : QWidget(parent), m_state(st
         m_device->setText((m_state->connected ? "<font color='#00E676'>●</font> "
                                               : "<font color='#71717A'>●</font> ") +
                           (m_state->connected ? m_state->deviceName : "未连接设备"));
-        m_detail->setText(m_state->connected ? "样例连接 · " + m_state->config.resolution + " · " +
+        m_detail->setText(m_state->connected ? m_state->config.resolution + " · " +
                                                    QString::number(m_state->config.fps) + "fps"
                                              : "前往设备连接页开始");
         if (m_state->realtimeInput)

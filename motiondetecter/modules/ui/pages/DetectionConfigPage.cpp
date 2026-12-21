@@ -26,10 +26,13 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
     models->setContentsMargins(0, 0, 0, 0);
     models->setSpacing(12);
     auto group = new QButtonGroup(this);
-    QStringList names = {"YOLOv8-pose / 合成联调", "MoveNet Lightning", "HRNet-W48"};
-    QStringList descriptions = {"COCO-17 映射至 33 槽位 · 使用下方服务入口",
-                                "17 关键点 · 真实后端尚未接入", "高精度 · 真实后端尚未接入"};
-    for (int i = 0; i < 3; i++) {
+    const bool testMode = qEnvironmentVariableIsSet("MOTIONDETECTER_TEST_MODE");
+    QStringList names = testMode ? QStringList{"YOLOv8-pose / 合成联调", "MoveNet Lightning", "HRNet-W48"}
+                                 : QStringList{"YOLOv8-pose"};
+    QStringList descriptions = testMode ? QStringList{"COCO-17 映射至 33 槽位 · 使用下方服务入口",
+                                                       "17 关键点 · 真实后端尚未接入", "高精度 · 真实后端尚未接入"}
+                                       : QStringList{"COCO-17 关键点 · ONNX Runtime CPU 推理"};
+    for (int i = 0; i < names.size(); i++) {
         auto b = button("", "model");
         b->setCheckable(true);
         b->setFixedHeight(65);
@@ -49,7 +52,7 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
         else
             b->setEnabled(false);
         b->setToolTip(i == 0
-                          ? "实际可用后端为 YOLOv8-pose CPU；合成姿态需要显式启动"
+                          ? (testMode ? "实际可用后端为 YOLOv8-pose CPU" : "使用 ONNX Runtime CPU 推理")
                           : "真实模型尚未接入");
         models->addWidget(b, 1);
     }
@@ -79,11 +82,14 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
     });
     auto actionsRow = new QHBoxLayout;
     auto startOnnx = button("启动 ONNX 姿态", "startOnnxPose", "primary");
-    auto demo = button("合成姿态联调", "startSyntheticPose");
-    demo->setToolTip("仅对演示视频启用；生成测试关键点，不识别人像");
     auto stop = button("停止姿态", "stopPosePipeline");
     actionsRow->addWidget(startOnnx);
-    actionsRow->addWidget(demo);
+    QPushButton *demo = nullptr;
+    if (testMode) {
+        demo = button("合成姿态联调", "startSyntheticPose");
+        demo->setToolTip("仅对演示视频启用；生成测试关键点，不识别人像");
+        actionsRow->addWidget(demo);
+    }
     actionsRow->addWidget(stop);
     actionsRow->addStretch();
     live->body->addLayout(actionsRow);
@@ -102,7 +108,8 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
             !c->apply(draft())) return;
         emit poseStartRequested(pose::modelResourcePath(m_state->config.poseModelPath),false);
     });
-    connect(demo,&QPushButton::clicked,this,[this] { emit poseStartRequested({},true); });
+    if (demo)
+        connect(demo,&QPushButton::clicked,this,[this] { emit poseStartRequested({},true); });
     connect(stop,&QPushButton::clicked,this,&DetectionConfigPage::poseStopRequested);
     connect(pipeline,&PosePipeline::stateChanged,this,[pipeline,status] { status->setText(pipeline->status()); });
     root->addWidget(live);
@@ -112,15 +119,11 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
     params->setFixedHeight(229);
     params->body->setSpacing(12);
     m_conf = new SliderField("关键点置信度阈值", "confidenceSlider", 50);
-    auto nms = new SliderField("NMS 阈值 · 后端未支持", "nmsSlider", 30);
-    nms->setEnabled(false);
-    nms->setToolTip("现有后端未提供 NMS 参数生效确认");
     m_smoothing = new SliderField("关键点 EMA 系数（越小越平滑）", "smoothingSlider", 60);
     m_smoothing->slider->setMinimum(5);
     m_interpolate = new ToggleField("低置信度关键点插值补全", true);
     m_interpolate->setObjectName("interpolateMissing");
     params->body->addWidget(m_conf);
-    params->body->addWidget(nms);
     params->body->addWidget(m_smoothing);
     params->body->addWidget(row("低置信度关键点插值补全", m_interpolate));
     mid->addWidget(params, 2);

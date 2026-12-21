@@ -7,7 +7,7 @@ struct RealtimeAngle { double degrees = 0; bool valid = false; };
 struct RealtimePoseInput {
     std::string sessionId;
     std::int64_t timestampMs = 0, frameId = -1;
-    RealtimeAngle leftKnee, trunk;
+    RealtimeAngle leftKnee, trunk, leftElbow, rightKnee;
 };
 enum class RealtimeStatus { Ok, NoData, InvalidArgument };
 struct RealtimeCallResult {
@@ -22,6 +22,9 @@ struct RealtimeAnalysisConfig {
     std::int64_t maxGapMs = 500, minCycleMs = 500;
     bool enableTrunkHint = false;
     double trunkLimitDeg = 45;
+    bool pushUp = false;
+    bool lunge = false, rightLead = false;
+    double rearBottomDeg = 140;
 };
 struct RealtimeAnalysisResult {
     RealtimeCallResult result;

@@ -48,7 +48,7 @@ void ChartView::paintEvent(QPaintEvent *) {
                    QString::number(v, 'f', 0) + "°");
     }
     const bool anyAngles = std::any_of(m_samples.cbegin(), m_samples.cend(), [this](const auto &s) {
-        return (s.hasAngle(core::JointAngle::LeftKnee) && std::isfinite(s.angle(core::JointAngle::LeftKnee))) ||
+        return (s.hasAngle(m_first) && std::isfinite(s.angle(m_first))) ||
                (s.hasAngle(m_second) && std::isfinite(s.angle(m_second)));
     });
     if (!anyAngles) {
@@ -68,7 +68,7 @@ void ChartView::paintEvent(QPaintEvent *) {
     p.save();
     p.setClipRect(r.adjusted(-1, -2, 1, 2));
     for (int series = 0; series < 2; series++) {
-        core::JointAngle channel = series == 0 ? core::JointAngle::LeftKnee : m_second;
+        core::JointAngle channel = series == 0 ? m_first : m_second;
         QPainterPath path;
         bool active = false;
         qint64 previousTime = -1;
@@ -111,14 +111,14 @@ void ChartView::paintEvent(QPaintEvent *) {
     // Several encoded frames can round to the same UI millisecond. The decoder's
     // source-frame identity, not a rounded-time search, selects the actual marker.
     if (m_highlightedIndex >= 0) it = m_samples.begin() + m_highlightedIndex;
-    if (it != m_samples.end() && it->hasAngle(core::JointAngle::LeftKnee)) {
-        QPointF pt(x(it->t), y(it->angle(core::JointAngle::LeftKnee)));
+    if (it != m_samples.end() && it->hasAngle(m_first)) {
+        QPointF pt(x(it->t), y(it->angle(m_first)));
         p.setPen(QPen(Qt::white, 1.4));
         p.setBrush(Cyan);
         p.drawEllipse(pt, 4, 4);
         p.setPen(Qt::white);
         p.drawText(pt + QPointF(9, -10),
-                   QString::number(it->angle(core::JointAngle::LeftKnee), 'f', 0) + "°");
+                   QString::number(it->angle(m_first), 'f', 0) + "°");
     }
     p.restore();
 }

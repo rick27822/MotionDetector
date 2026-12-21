@@ -61,11 +61,4 @@ class ScoreRing : public QWidget {
     double m_score = -1;
     QString m_grade;
 };
-class PairingPlaceholder : public QWidget {
-  public:
-    explicit PairingPlaceholder(QWidget *parent = nullptr);
-
-  protected:
-    void paintEvent(QPaintEvent *) override;
-};
 } // namespace ui

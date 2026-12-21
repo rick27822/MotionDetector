@@ -174,29 +174,4 @@ void ScoreRing::paintEvent(QPaintEvent *) {
     p.setPen(Muted);
     p.drawText(r.adjusted(0, 54, 0, -8), Qt::AlignCenter, m_grade);
 }
-PairingPlaceholder::PairingPlaceholder(QWidget *p) : QWidget(p) {
-    setFixedSize(200, 200);
-    setAccessibleName("配对二维码占位，尚未接入手机连接服务");
-    setToolTip("UI 样例：没有有效配对地址，不能扫描连接");
-}
-void PairingPlaceholder::paintEvent(QPaintEvent *) {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    p.setBrush(Qt::white);
-    p.setPen(Qt::NoPen);
-    p.drawRoundedRect(rect(), 8, 8);
-    // Deliberately not a QR: no valid pairing service exists in the handoff.
-    p.setPen(QPen(QColor("#C8C8CC"), 2));
-    p.drawRoundedRect(QRectF(30, 30, 140, 140), 5, 5);
-    p.setPen(QColor("#626269"));
-    QFont f = font();
-    f.setPixelSize(14);
-    f.setWeight(QFont::DemiBold);
-    p.setFont(f);
-    p.drawText(QRect(20, 57, 160, 50), Qt::AlignCenter, "配对二维码");
-    f.setPixelSize(11);
-    f.setWeight(QFont::Normal);
-    p.setFont(f);
-    p.drawText(QRect(15, 108, 170, 40), Qt::AlignCenter, "手机连接服务待接入\n当前为界面验收模式");
-}
 } // namespace ui

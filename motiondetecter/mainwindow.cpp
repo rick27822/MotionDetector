@@ -8,8 +8,6 @@
 #include "modules/ui/shell/Sidebar.h"
 #include "modules/ui/widgets/Controls.h"
 #include <QCloseEvent>
-#include <QMenu>
-#include <QFileDialog>
 #include <QStandardPaths>
 #include <QTimer>
 #include <QSignalBlocker>
@@ -17,7 +15,7 @@
 #include "modules/pose/PoseResources.h"
 using namespace ui;
 MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(parent) {
-    setWindowTitle("motionDetecter · 动作捕捉检测系统 · UI 样例");
+    setWindowTitle("motionDetecter · 动作捕捉检测系统");
     resize(1440, 900);
     setMinimumSize(1100, 740);
     QString path = directory.isEmpty()
@@ -61,51 +59,10 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
         "Mono',monospace;font-size:11px;background:#1C1C1E;border-radius:6px;padding:6px;");
     header->addWidget(m_recordStatus);
     m_recordStatus->hide();
-    m_backendStatus = label("参考图 · 未接入推理");
+    m_backendStatus = label("未连接姿态服务");
     m_backendStatus->setStyleSheet(
-        "color:#00D776;font-size:11px;background:#151718;border-radius:6px;padding:6px;");
+        "color:#A1A1AA;font-size:11px;background:#151718;border-radius:6px;padding:6px;");
     header->addWidget(m_backendStatus);
-    auto replayButton = button("姿态回放 ▾", "poseReplayMenu");
-    auto replayMenu = new QMenu(replayButton);
-    connect(replayMenu->addAction("打开姿态文件…"), &QAction::triggered, this, [this] {
-        const auto path = QFileDialog::getOpenFileName(this, "选择姿态或角度文件", {},
-                                                      "姿态数据 (*.json *.jsonl)");
-        if (path.isEmpty())
-            return;
-        QString error;
-        if (!startPoseReplay(path, error))
-            showFeedback("姿态回放失败：" + error, false);
-    });
-    connect(replayMenu->addAction("12次动作合成样例"), &QAction::triggered, this, [this] {
-        QString error;
-        if (!startPoseReplay(":/fixtures/realtime-12reps.jsonl", error))
-            showFeedback("姿态回放失败：" + error, false);
-    });
-    replayButton->setMenu(replayMenu);
-    header->addWidget(replayButton);
-    auto mode = button("UI 样例 ▾", "scenarioMenu");
-    mode->setObjectName("scenarioMenu");
-    mode->setFixedHeight(28);
-    mode->setStyleSheet("font-size:11px;color:#FFAB40;background:#241A06;padding:3px "
-                        "9px;border:0;border-radius:6px;");
-    mode->setToolTip("切换界面样例的正常、空状态与失败场景");
-    auto menu = new QMenu(mode);
-    QList<QPair<QString, QString>> scenarios = {{"正常样例", "normal"},
-                                                {"无设备 / 断流", "disconnected"},
-                                                {"无会话", "empty"},
-                                                {"设备连接失败", "connection-error"},
-                                                {"配置保存失败", "config-error"},
-                                                {"样例录制失败", "recording-error"},
-                                                {"样例导出失败", "export-error"}};
-    for (const auto &s : scenarios) {
-        auto action = menu->addAction(s.first);
-        connect(action, &QAction::triggered, this, [this, id = s.second] {
-            setScenario(id);
-            showFeedback("已切换验收场景：" + id, true);
-        });
-    }
-    mode->setMenu(menu);
-    header->addWidget(mode);
     right->addWidget(top);
     m_pages = new QStackedWidget;
     m_pages->setObjectName("pages");
@@ -120,10 +77,7 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
         { QSignalBlocker block(m_devices); m_devices->disconnectDevice(); }
         m_realtime->releaseInput();
         m_detection->setRealtimeMode(false);
-        auto mode = findChild<QPushButton *>("scenarioMenu");
-        mode->setEnabled(true);
-        mode->setText("UI 样例 ▾");
-        m_backendStatus->setText("参考图 · 未接入推理");
+        m_backendStatus->setText("未连接姿态服务");
     });
     connect(realtime, &RealtimePage::physicalCaptureStarting, this, [this] {
         m_startCameraOnFrame = true;
@@ -168,9 +122,12 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
             const bool synthetic = realtime->camera->deviceInfo().protocol == "demo" ||
                                    (m_posePipeline->ready() && m_posePipeline->synthetic());
             const auto sourceKind = synthetic ? "synthetic" : realtime->camera->deviceInfo().protocol == "File" ? "external-unverified" : "real-capture";
+            auto captureConfig = m_state->config.toJson();
+            captureConfig.remove("aiApiKey");
             m_sessions->beginRecording(m_archiveRecording, sourceKind,
-                {{"name", "录像 " + QDateTime::currentDateTime().toString("MM-dd HH:mm:ss")},
-                 {"uiConfig", m_state->config.toJson()}, {"poseBackend", m_posePipeline->backendName()},
+                {{"name", QString(motion::exerciseName(m_state->exercise)) + " · " + QDateTime::currentDateTime().toString("MM-dd HH:mm:ss")},
+                 {"actionType", motion::exerciseId(m_state->exercise)},
+                 {"uiConfig", captureConfig}, {"poseBackend", m_posePipeline->backendName()},
                  {"modelPath", m_modelPath}});
         } else if (state == "finished") {
             m_state->captureRecording = false;
@@ -186,16 +143,14 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
         }
     });
     m_pages->addWidget(realtime);
-    connect(realtime, &RealtimePage::cameraModeChanged, this, [this, mode](bool live) {
+    connect(realtime, &RealtimePage::cameraModeChanged, this, [this](bool live) {
         m_state->cameraInput = live;
         m_state->cameraStreaming = false;
         m_state->cameraName = "相机输入";
         m_state->cameraDetail = "等待开始采集";
         emit m_state->cameraChanged();
-        m_backendStatus->setText(live ? "摄像头 · 等待姿态服务" : "参考图 · 未接入推理");
-        mode->setEnabled(!live);
-        mode->setText(live ? "相机输入" : "UI 样例 ▾");
-        setWindowTitle(live ? "motionDetecter · 相机采集与录像" : "motionDetecter · 动作捕捉检测系统 · UI 样例");
+        m_backendStatus->setText(live ? "摄像头 · 等待姿态服务" : "未连接姿态服务");
+        setWindowTitle(live ? "motionDetecter · 实时检测" : "motionDetecter · 动作捕捉检测系统");
     });
     connect(realtime, &RealtimePage::captureSourceChanged, this, [this](const QString &name) {
         if (name.isEmpty()) m_startCameraOnFrame = false;
@@ -261,7 +216,7 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
     connect(m_detection, &DetectionController::sampleRecorded, m_sessions,
             &SessionController::addRecorded);
     connect(m_devices, &DeviceController::busyChanged, this, [this](bool busy) {
-        m_backendStatus->setText(busy ? "正在处理样例请求…" : "参考图 · 未接入推理");
+        m_backendStatus->setText(busy ? "正在处理…" : "未连接姿态服务");
     });
     connect(m_state, &AppState::deviceChanged, this, [this] {
         if (!m_state->connected)
@@ -270,14 +225,17 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
     connect(m_state, &AppState::detectionChanged, this, [this] {
         m_recordStatus->setVisible(m_state->recording);
         if (m_state->recording)
-            m_recordStatus->setText("● 样例 REC 00:00");
+            m_recordStatus->setText("● REC 00:00");
     });
     connect(m_detection, &DetectionController::elapsedChanged, this, [this](qint64 ms) {
-        m_recordStatus->setText("● 样例 REC " + core::formatDuration(ms));
+        m_recordStatus->setText("● REC " + core::formatDuration(ms));
     });
     connect(m_state, &AppState::sessionChanged, this, [this] {
         if (currentPage() == PageId::Analysis)
             navigate(PageId::Analysis);
+    });
+    connect(m_state, &AppState::exerciseChanged, this, [this] {
+        if (currentPage() == PageId::Realtime) navigate(PageId::Realtime);
     });
     connect(m_realtime, &RealtimeController::changed, this, [this] {
         if (m_realtime->enabled())
@@ -290,7 +248,7 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
                            [this] { showFeedback("配置读取失败：" + m_settings->error(), false); });
     if (!m_sessions->loadError().isEmpty())
         QTimer::singleShot(
-            0, this, [this] { showFeedback("样例读取失败：" + m_sessions->loadError(), false); });
+            0, this, [this] { showFeedback("历史会话读取失败：" + m_sessions->loadError(), false); });
 }
 QString MainWindow::beginRealtimeInput(const QString &sourceName) {
     m_replay->clear();
@@ -322,10 +280,7 @@ QString MainWindow::activateRealtimeInput(const QString &sourceName) {
     m_detection->stop();
     { QSignalBlocker block(m_devices); m_devices->disconnectDevice(); }
     m_detection->setRealtimeMode();
-    auto mode = findChild<QPushButton *>("scenarioMenu");
-    mode->setEnabled(false);
-    mode->setText("姿态输入");
-    setWindowTitle("motionDetecter · P1 实时提示联调");
+    setWindowTitle("motionDetecter · 实时检测");
     m_realtime->beginInput(sourceName);
     return m_realtime->sessionId();
 }
@@ -352,7 +307,7 @@ void MainWindow::navigate(PageId page) {
         return;
     m_pages->setCurrentIndex(index);
     m_sidebar->setCurrent(page);
-    const QStringList names = {"实时检测 · 深蹲动作分析",
+    const QStringList names = {"实时检测 · " + QString(motion::exerciseName(m_state->exercise)),
                                "设备连接 · 手机摄像头接入",
                                "检测配置 · 模型与参数",
                                "录像回放 · 会话管理",

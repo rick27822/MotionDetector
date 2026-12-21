@@ -34,10 +34,11 @@ class RealtimePage : public QWidget {
     AppState *m_state;
     RealtimeController *m_realtime;
     QLabel *m_hintTitle, *m_hintText, *m_repCount, *m_sourceNote;
-    QComboBox *m_source;
+    QComboBox *m_source, *m_exercise;
     QProgressBar *m_kneeProgress, *m_confidenceProgress;
     QPushButton *m_detect, *m_record;
-    QLabel *m_confidence;
+    QLabel *m_confidence, *m_countRule;
+    QVector<QLabel *> m_angleLabels;
     QVector<QPair<core::JointAngle, QLabel *>> m_angleValues;
     QVector<core::PoseResult> m_samples;
     int m_sampleIndex = -1;

@@ -19,6 +19,11 @@ class VideoView : public QWidget {
     QRectF imageRect() const;
     QPointF mapPoint(const QPointF &) const;
     void setCover(bool cover);
+    void setFocusAngles(core::JointAngle primary, core::JointAngle companion) {
+        m_primaryAngle = primary;
+        m_companionAngle = companion;
+        update();
+    }
     void setReferenceImageEnabled(bool enabled);
     void setCameraMode(bool enabled);
     void showCameraImage(const QImage &image, bool qr = false);
@@ -35,6 +40,8 @@ class VideoView : public QWidget {
     bool m_cameraMode = false, m_qr = false;
     QString m_sourceNote;
     core::PoseResult m_pose;
+    core::JointAngle m_primaryAngle = core::JointAngle::LeftKnee;
+    core::JointAngle m_companionAngle = core::JointAngle::RightHip;
     bool m_reference = true;
     bool m_playback = false, m_skeleton = true, m_angles = true, m_available = true,
          m_mirror = false, m_playing = false, m_cover = true;

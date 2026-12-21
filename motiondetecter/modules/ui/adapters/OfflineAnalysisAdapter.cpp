@@ -21,7 +21,11 @@ AnalysisViewData OfflineAnalysisAdapter::analyze(const QVector<core::AngleSample
         pose.rightElbow=angle(core::JointAngle::RightElbow);
         poses.push_back(pose);
     }
-    const auto response=motion::AnalysisEngine{}.analyze(poses);
+    motion::AnalysisConfig config;
+    config.exercise = m_exercise;
+    config.standingDeg = motion::topAngle(m_exercise);
+    config.bottomDeg = motion::bottomAngle(m_exercise);
+    const auto response=motion::AnalysisEngine(config).analyze(poses);
     AnalysisViewData view;
     view.simulated=false; // Describes the algorithm; input provenance is stored separately.
     if (!response.result.ok()) {

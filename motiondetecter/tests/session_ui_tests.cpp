@@ -24,6 +24,8 @@
 #include "../../modules/analysis/ActionScoring.h"
 #include "../../examples/data_fixture.h"
 #include <QTableWidget>
+#include <QTcpServer>
+#include <QTcpSocket>
 using namespace ui;
 class SessionUiTests : public QObject {
     Q_OBJECT
@@ -33,6 +35,43 @@ class SessionUiTests : public QObject {
     }
     static QByteArray read(const QString &path) {
         QFile f(path); return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+    static QJsonObject pushUpSession(const QString &id) {
+        auto document = syntheticSession(id);
+        document["name"] = "俯卧撑测试";
+        document["actionType"] = "push-up";
+        document["videoPath"] = QFileInfo(fixture()).dir().filePath("video.mp4");
+        const double elbows[]{165, 130, 90, 130, 165};
+        for (const char *key : {"frames", "poses"}) {
+            auto rows = document[key].toArray();
+            for (qsizetype i = 0; i < rows.size(); ++i) {
+                auto row = rows[i].toObject();
+                row["anglesDeg"] = QJsonObject{{"leftElbow", elbows[i]}, {"leftHip", 175}, {"trunk", 80}};
+                rows[i] = row;
+            }
+            document[key] = rows;
+        }
+        return document;
+    }
+    static QJsonObject lungeSession(const QString &id, bool rightLead) {
+        auto document = syntheticSession(id);
+        document["name"] = "弓步蹲测试";
+        document["actionType"] = rightLead ? "lunge-right" : "lunge-left";
+        document["videoPath"] = QFileInfo(fixture()).dir().filePath("video.mp4");
+        const double front[]{165, 130, 95, 130, 165};
+        const double rear[]{160, 151, 135, 151, 160};
+        for (const char *key : {"frames", "poses"}) {
+            auto rows = document[key].toArray();
+            for (qsizetype i = 0; i < rows.size(); ++i) {
+                auto row = rows[i].toObject();
+                row["anglesDeg"] = QJsonObject{{rightLead ? "rightKnee" : "leftKnee", front[i]},
+                                               {rightLead ? "leftKnee" : "rightKnee", rear[i]},
+                                               {"trunk", 5}};
+                rows[i] = row;
+            }
+            document[key] = rows;
+        }
+        return document;
     }
     static QJsonObject pose(qint64 id, qint64 ms, bool detected = true) {
         auto p = VideoView::referencePose(); p.frameId = int(id); p.timestampMs = ms;
@@ -80,6 +119,167 @@ private slots:
         QTRY_VERIFY(restarted.sessions()->current() && restarted.sessions()->current()->id=="ui-score");
         QVERIFY(restarted.sessions()->analysis().scoreAvailable);
         QCOMPARE(restarted.sessions()->scoringRule()["targetRomDeg"].toDouble(),160.0);
+    }
+    void pushUpArchiveKeepsActionScoringAndExports() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        motion::SessionStore store(directory.path());
+        QVERIFY(store.saveSession(pushUpSession("archived-push-up")).ok());
+        {
+            MainWindow window(directory.path());
+            window.navigate(PageId::Analysis);
+            auto sessions = window.sessions();
+            QTRY_VERIFY(sessions->current() && sessions->current()->id == "archived-push-up");
+            QVERIFY(sessions->current()->exercise == motion::Exercise::PushUp);
+            QCOMPARE(sessions->analysis().repetitions, quint64(1));
+            QCOMPARE(sessions->analysis().rom, 75.);
+            QVERIFY(!sessions->analysis().symmetryAvailable);
+            QCOMPARE(window.findChild<QLabel *>("analysisMetric0")->text(), QString("165°"));
+            auto rule = sessions->scoringRule();
+            QCOMPARE(rule["version"].toString(), QString("push-up-trial-v1"));
+            rule["view"] = "side";
+            QVERIFY(sessions->scoreCurrent(rule));
+            QTRY_VERIFY(sessions->analysis().scoreAvailable);
+            QCOMPARE(sessions->analysis().scorePercent, 100.);
+            auto table = window.findChild<QTableWidget *>("cycleScores");
+            QCOMPARE(table->rowCount(), 1);
+            QCOMPARE(table->horizontalHeaderItem(4)->text(), QString("身体对齐"));
+        }
+        QJsonObject document;
+        QVERIFY(store.loadSession("archived-push-up", document).ok());
+        QCOMPARE(document["actionType"].toString(), QString("push-up"));
+        QCOMPARE(document["actionScoringRule"].toObject()["version"].toString(), QString("push-up-trial-v1"));
+        QVERIFY(!store.scoreSession("archived-push-up", motion::defaultActionScoringRule(), document).ok());
+        const auto html = directory.filePath("push-up.html");
+        const auto markdown = directory.filePath("push-up.md");
+        QVERIFY(store.exportReport("archived-push-up", html, "html").ok());
+        QVERIFY(store.exportReport("archived-push-up", markdown, "markdown").ok());
+        QVERIFY(read(html).contains("左肘角度随视频时间变化"));
+        QVERIFY(read(markdown).contains("左肘ROM"));
+    }
+    void lungeArchiveUsesFrontKneeAndKeepsLegSelection() {
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        motion::SessionStore store(directory.path());
+        QVERIFY(store.saveSession(lungeSession("lunge-clip", true)).ok());
+        auto wrongLead = lungeSession("wrong-lead", true);
+        wrongLead["actionType"] = "lunge-left";
+        QVERIFY(store.saveSession(wrongLead).ok());
+        QJsonObject document;
+        QVERIFY(store.loadSession("wrong-lead", document).ok());
+        QCOMPARE(document["metrics"].toObject()["repCount"].toInt(), 0);
+        {
+            MainWindow window(directory.path());
+            window.navigate(PageId::Analysis);
+            auto sessions = window.sessions();
+            QTRY_VERIFY(sessions->historyReady());
+            sessions->select("lunge-clip");
+            QTRY_VERIFY(sessions->current() && sessions->current()->id == "lunge-clip");
+            QVERIFY(sessions->current()->exercise == motion::Exercise::LungeRight);
+            QCOMPARE(sessions->analysis().repetitions, quint64(1));
+            QCOMPARE(sessions->analysis().rom, 70.);
+            QVERIFY(!sessions->analysis().symmetryAvailable);
+            auto rule = sessions->scoringRule();
+            QCOMPARE(rule["version"].toString(), QString("lunge-trial-v1"));
+            rule["view"] = "side";
+            QVERIFY(sessions->scoreCurrent(rule));
+            QTRY_VERIFY(sessions->analysis().scoreAvailable);
+            QCOMPARE(sessions->analysis().scorePercent, 100.);
+            const auto cycle = sessions->analysis().scoring["cycles"].toArray().first().toObject();
+            QCOMPARE(cycle["frontRom"].toDouble(), 70.);
+            QCOMPARE(cycle["rearRom"].toDouble(), 25.);
+        }
+        QVERIFY(store.loadSession("lunge-clip", document).ok());
+        QCOMPARE(document["actionType"].toString(), QString("lunge-right"));
+        const auto csv = directory.filePath("lunge.csv");
+        const auto html = directory.filePath("lunge.html");
+        QVERIFY(store.exportScoresCsv("lunge-clip", csv).ok());
+        QVERIFY(store.exportReport("lunge-clip", html, "html").ok());
+        QVERIFY(read(csv).contains("front_rom_deg,rear_rom_deg"));
+        QVERIFY(read(csv).contains(",right\n"));
+        QVERIFY(read(html).contains("前膝（右）角度随视频时间变化"));
+    }
+    void aiAdviceSendsArchivedMetricsAndScores_data() {
+        QTest::addColumn<QString>("action");
+        QTest::addColumn<QByteArray>("response");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("squat-advice") << QString("squat") << QByteArray(u8R"({"choices":[{"message":{"content":"下次录制时保持机位稳定。"}}]})")
+                                << QString("下次录制时保持机位稳定。");
+        QTest::newRow("push-up-advice") << QString("push-up") << QByteArray(u8R"({"choices":[{"message":{"content":"下放时留意肘部。"}}]})")
+                                << QString("下放时留意肘部。");
+        QTest::newRow("lunge-advice") << QString("lunge") << QByteArray(u8R"({"choices":[{"message":{"content":"保持两脚前后站距。"}}]})")
+                                << QString("保持两脚前后站距。");
+        QTest::newRow("reasoning-used-token-budget")
+            << QString("squat") << QByteArray(R"({"choices":[{"finish_reason":"length","message":{"content":"","reasoning_content":"draft"}}]})")
+            << QString("生成失败\n模型达到输出上限，未生成建议正文。请重试或切换模型。");
+        QTest::newRow("incompatible-response")
+            << QString("squat") << QByteArray(R"({"output":"unsupported"})")
+            << QString("生成失败\nAI 接口响应缺少 Chat Completions 消息，请检查接口地址和模型配置。");
+    }
+    void aiAdviceSendsArchivedMetricsAndScores() {
+        QFETCH(QString, action);
+        const bool pushUp = action == "push-up";
+        const bool lunge = action == "lunge";
+        QFETCH(QByteArray, response);
+        QFETCH(QString, expected);
+        QTcpServer server;
+        if (!server.listen(QHostAddress::LocalHost))
+            QSKIP(qPrintable("Loopback listener unavailable: " + server.errorString()));
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        {
+            motion::SessionStore store(directory.path());
+            auto document = lunge ? lungeSession("ai-advice", true) :
+                            pushUp ? pushUpSession("ai-advice") : syntheticSession("ai-advice");
+            document["videoPath"] = QFileInfo(fixture()).dir().filePath("video.mp4");
+            QVERIFY(store.saveSession(document).ok());
+        }
+        MainWindow window(directory.path());
+        window.navigate(PageId::Analysis);
+        auto sessions = window.sessions();
+        QTRY_VERIFY(sessions->current() && sessions->current()->id == "ai-advice");
+        auto rule = sessions->scoringRule();
+        rule["view"] = "side";
+        QVERIFY(sessions->scoreCurrent(rule));
+        QTRY_VERIFY(sessions->analysis().scoreAvailable);
+        const auto metrics = sessions->analysis();
+
+        auto config = window.state()->config;
+        config.aiBaseUrl = QString("http://127.0.0.1:%1/v1").arg(server.serverPort());
+        config.aiApiKey = "local-test-key";
+        config.aiModel = "deepseek-chat";
+        QVERIFY(window.settings()->apply(config));
+        window.findChild<QPushButton *>("generateAiAdvice")->click();
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 3000);
+        auto socket = server.nextPendingConnection();
+        QByteArray request;
+        QJsonDocument payload;
+        const auto received = [&] {
+            request += socket->readAll();
+            const auto bodyStart = request.indexOf("\r\n\r\n");
+            if (bodyStart < 0) return false;
+            payload = QJsonDocument::fromJson(request.mid(bodyStart + 4));
+            return payload.isObject();
+        };
+        QTRY_VERIFY_WITH_TIMEOUT(received(), 3000);
+        QVERIFY(request.startsWith("POST /v1/chat/completions HTTP/1.1\r\n"));
+        QCOMPARE(payload.object()["model"].toString(), config.aiModel);
+        QVERIFY(!payload.object().contains("thinking"));
+        const auto message = payload.object()["messages"].toArray().last().toObject();
+        QCOMPARE(message["role"].toString(), QString("user"));
+        const auto prompt = message["content"].toString();
+        const auto context = QJsonDocument::fromJson(prompt.section('\n', -1).toUtf8());
+        QVERIFY2(context.isObject(), "The user message must include the current session as JSON");
+        QCOMPARE(context.object()["actionType"].toString(), action);
+        QCOMPARE(context.object()[lunge ? "frontKneeRomDeg" : pushUp ? "leftElbowRomDeg" : "leftKneeRomDeg"].toDouble(), metrics.rom);
+        if (lunge) QCOMPARE(context.object()["frontLeg"].toString(), QString("right"));
+        QCOMPARE(context.object()["scoring"].toObject(), metrics.scoring);
+
+        socket->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: " +
+                      QByteArray::number(response.size()) + "\r\nConnection: close\r\n\r\n" + response);
+        socket->disconnectFromHost();
+        const auto advice = window.findChild<QTextBrowser *>("aiActionAdvice");
+        QTRY_COMPARE_WITH_TIMEOUT(advice->toPlainText(), expected, 3000);
     }
     void realOnnxBackendImageAndMissingPerson() {
         const auto path=qEnvironmentVariable("POSELAB_REAL_IMAGE");
@@ -426,13 +626,21 @@ private slots:
         page->findChild<QPushButton *>("session")->click();
         QVERIFY(page->chart->isVisible());
     }
+    void liveRecordingAutomaticallyArchivesAndRestoresPose_data() {
+        QTest::addColumn<QString>("actionId");
+        QTest::newRow("push-up") << QString("push-up");
+        QTest::newRow("lunge-right") << QString("lunge-right");
+    }
     void liveRecordingAutomaticallyArchivesAndRestoresPose() {
+        QFETCH(QString, actionId);
         if (!qEnvironmentVariableIsSet("POSELAB_CAMERA_DIR")) QSKIP("Requires camera runtime");
         QTemporaryDir directory;
         QString id;
         {
             MainWindow w(directory.path()); w.show();
             auto page = w.findChild<RealtimePage *>();
+            auto exercise = page->findChild<QComboBox *>("liveExercise");
+            exercise->setCurrentIndex(exercise->findData(actionId));
             auto source = page->findChild<QComboBox *>("poseSampleSource");
             source->setCurrentIndex(source->findData(-4));
             QTRY_COMPARE_WITH_TIMEOUT(page->camera->deviceInfo().state, camera::ConnectionState::Streaming, 10000);
@@ -447,6 +655,7 @@ private slots:
             QVERIFY(page->camera->startRecording(directory.filePath("videos")));
             QTRY_COMPARE_WITH_TIMEOUT(recording["state"].toString(), QString("started"), 5000);
             QVERIFY(w.state()->captureRecording);
+            QVERIFY(!exercise->isEnabled());
             auto changed = w.state()->config; changed.confidence = .71f;
             QVERIFY(!w.settings()->apply(changed));
             QTest::qWait(1200);
@@ -459,6 +668,7 @@ private slots:
             QTRY_VERIFY_WITH_TIMEOUT(!decoded.isEmpty(), 10000);
             QVERIFY(!qvariant_cast<QImage>(decoded.constLast().at(0)).isNull());
             QCOMPARE(session->sourceKind, QString("synthetic"));
+            QCOMPARE(session->document["actionType"].toString(), actionId);
             QVERIFY(!session->document["poses"].toArray().isEmpty());
             QVERIFY(session->document["poses"].toArray().size() <= session->document["frames"].toArray().size());
             const auto p = session->document["poses"].toArray().first().toObject();
@@ -478,6 +688,7 @@ private slots:
         QSignalSpy decoded(player, &RecordingPlayer::frameReady);
         QTRY_VERIFY_WITH_TIMEOUT(restarted.sessions()->current() && restarted.sessions()->current()->archived, 5000);
         QCOMPARE(restarted.state()->sessionId, id);
+        QCOMPARE(restarted.sessions()->current()->document["actionType"].toString(), actionId);
         QTRY_VERIFY_WITH_TIMEOUT(!decoded.isEmpty(), 10000);
         QVERIFY(!qvariant_cast<QImage>(decoded.constLast().at(0)).isNull());
         QVERIFY(!restarted.sessions()->current()->document["poses"].toArray().isEmpty());

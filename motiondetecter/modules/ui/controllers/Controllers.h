@@ -141,7 +141,6 @@ class SessionController : public QObject {
     QVector<DemoSession> m_seed;
     AppState *m_state;
     QString m_directory, m_loadError;
-    std::unique_ptr<IAnalysisProvider> m_analysis;
     QTimer m_timer;
     QElapsedTimer m_tick;
     qint64 m_position = 3300;

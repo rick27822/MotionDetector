@@ -11,7 +11,7 @@ VideoView::VideoView(bool playback, QWidget *parent)
       m_playback(playback) {
     setMinimumSize(300, 260);
     setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-    setAccessibleName("静态参考画面与人工标注，非真实模型输出");
+    setAccessibleName("视频画面");
 }
 core::PoseResult VideoView::referencePose() {
     core::PoseResult r;
@@ -80,8 +80,8 @@ void VideoView::setCover(bool c) {
 }
 void VideoView::setCameraMode(bool enabled) {
     m_cameraMode = enabled;
-    setAccessibleName(enabled ? "实时摄像头画面" : "姿态样例画面");
-    showCameraStatus({});
+    setAccessibleName(enabled ? "实时摄像头画面" : "视频画面");
+    showCameraStatus(enabled ? "请选择视频来源并开始采集" : QString());
 }
 void VideoView::showCameraImage(const QImage &image, bool qr) {
     m_cameraImage = image;
@@ -135,9 +135,11 @@ void VideoView::paintEvent(QPaintEvent *) {
         if (m_qr || !m_pose.detected) return;
     } else if (!m_available) {
         p.setPen(Muted);
-        p.drawText(rect(), Qt::AlignCenter, m_sourceNote.isEmpty()
-            ? "暂无画面\n请先连接样例设备，再开始检测"
-            : "暂无姿态画面\n请连接姿态输入并开始检测");
+        p.drawText(rect(), Qt::AlignCenter | Qt::TextWordWrap,
+                   m_sourceNote.isEmpty()
+                       ? (m_playback ? "暂无可回放视频\n请先选择已归档会话或打开本地视频"
+                                     : "暂无画面\n请先选择视频来源并开始采集")
+                       : m_sourceNote);
         return;
     }
     if (!m_cameraMode) r = imageRect();
@@ -167,8 +169,10 @@ void VideoView::paintEvent(QPaintEvent *) {
     p.setFont(f);
     if (m_angles && !m_playback) {
         const QVector<core::JointAngle> channels = {
-            core::JointAngle::LeftHip, core::JointAngle::RightHip, core::JointAngle::Trunk,
-            core::JointAngle::LeftShoulder, core::JointAngle::LeftKnee};
+            core::JointAngle::LeftHip,
+            m_companionAngle,
+            core::JointAngle::Trunk,
+            core::JointAngle::LeftShoulder, m_primaryAngle};
         int x = 16;
         for (auto a : channels) {
             QString text =
@@ -181,7 +185,7 @@ void VideoView::paintEvent(QPaintEvent *) {
             p.setPen(Qt::NoPen);
             p.setBrush(QColor(25, 25, 28, 155));
             p.drawRoundedRect(QRect(x, 16, w, 29), 5, 5);
-            p.setPen(a == core::JointAngle::LeftKnee ? Cyan : QColor("#EEEEEF"));
+            p.setPen(a == m_primaryAngle ? Cyan : QColor("#EEEEEF"));
             p.drawText(QRect(x, 16, w, 29), Qt::AlignCenter, text);
             x += w + 7;
         }
@@ -190,14 +194,14 @@ void VideoView::paintEvent(QPaintEvent *) {
         p.setBrush(QColor(15, 15, 17, 180));
         p.drawRoundedRect(box, 12, 12);
         p.setPen(Qt::white);
-        p.drawText(box.adjusted(0, 10, 0, -55), Qt::AlignCenter, "膝关节角度");
+        p.drawText(box.adjusted(0, 10, 0, -55), Qt::AlignCenter, core::angleName(m_primaryAngle) + "角度");
         f.setPixelSize(32);
         f.setWeight(QFont::DemiBold);
         p.setFont(f);
         p.setPen(Cyan);
         p.drawText(box.adjusted(0, 31, 0, -3), Qt::AlignCenter,
-                   m_pose.hasAngle(core::JointAngle::LeftKnee)
-                       ? QString::number(m_pose.angle(core::JointAngle::LeftKnee), 'f', 0) + "°"
+                   m_pose.hasAngle(m_primaryAngle)
+                       ? QString::number(m_pose.angle(m_primaryAngle), 'f', 0) + "°"
                        : "—");
     }
     if (m_cameraMode) return;

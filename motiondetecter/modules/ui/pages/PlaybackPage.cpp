@@ -1,4 +1,5 @@
 #include "PlaybackPage.h"
+#include "modules/ui/ExerciseDisplay.h"
 #include "modules/ui/theme/Theme.h"
 #include "modules/ui/widgets/Controls.h"
 #include <QResizeEvent>
@@ -7,7 +8,6 @@
 #include <QDir>
 #include <QScrollArea>
 #include <QSignalBlocker>
-#include "CameraRuntime.h"
 namespace ui {
 PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
     : QWidget(p), m_state(s), m_controller(c) {
@@ -27,10 +27,10 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
     m_play->setIcon(icon("play", Qt::white));
     m_play->setFixedSize(24, 34);
     m_play->setStyleSheet("background:transparent;padding:0;border:0;");
-    m_play->setAccessibleName("播放或暂停样例时间轴");
+    m_play->setAccessibleName("播放或暂停时间轴");
     m_progress = new FlatSlider;
     m_progress->setObjectName("playbackPosition");
-    m_progress->setAccessibleName("样例播放进度");
+    m_progress->setAccessibleName("播放进度");
     m_time = label("", true);
     m_time->setStyleSheet("font-family:'Menlo';font-size:10px;color:#A1A1AA;");
     auto speed = new QComboBox;
@@ -50,7 +50,7 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
     auto header = new QHBoxLayout;
     header->addWidget(title("关节角度 · 时间曲线"));
     header->addStretch();
-    auto legend =
+    auto legend = m_legend =
         label("<font color='#00E5FF'>●</font> 左膝　<font color='#77777D'>●</font> 右膝", true);
     header->addWidget(legend);
     curve->body->addLayout(header);
@@ -69,15 +69,6 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
     sessions->body->addLayout(h);
     auto open = button("打开本地视频或录像", "openCameraRecording");
     sessions->body->addWidget(open);
-    auto sampleRecording = button("打开合成录像样例", "openSyntheticRecording");
-    sampleRecording->setToolTip("生成的测试画面和双膝角度，用于检查保存与回放，不识别人像");
-    sessions->body->addWidget(sampleRecording);
-    connect(sampleRecording, &QPushButton::clicked, this, [this] {
-        if (m_plainVideo) returnToSamples();
-        m_controller->importRecording(camera::runtimeDirectory().filePath(
-            "examples/recording-handoff/352eac2979ed4bb4a7462b2ab006ec16/recording.json"),
-            "synthetic", {}, {{"name", "双膝合成录像样例"}});
-    });
     connect(open, &QPushButton::clicked, this, [this] {
         auto path = QFileDialog::getOpenFileName(this, "打开本地视频或录像", m_state->config.storagePath,
                                                  "视频或录像清单 (*.mp4 *.mov *.mkv *.avi recording.json)");
@@ -91,15 +82,12 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
     m_list->setSpacing(10);
     scroll->setWidget(list);
     sessions->body->addWidget(scroll, 1);
-    auto note = label("播放的是合成角度样例时间轴，画面为静态参考图。\n未解码视频；无连续关键点，回"
-                      "放不绘制动态骨架。",
-                      true);
+    auto note = label("选择已归档会话后，可查看视频、姿态骨架和角度曲线。", true);
     note->setWordWrap(true);
     m_note = note;
     note->setStyleSheet("font-size:11px;color:#A1A1AA;");
     sessions->body->addWidget(note);
     root->addWidget(sessions);
-    // Static manual reference overlay; it never pretends to be a per-frame replay result.
     video->setOverlay(true, false);
     auto toggle = [this, c] { if (m_real) m_player->toggle(); else c->togglePlayback(); };
     connect(m_play, &QPushButton::clicked, this, toggle);
@@ -162,9 +150,14 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
         if (m_plainVideo) return;
         QString note = QString("源帧 %1 · 采集时间 %2 ms").arg(id).arg(stamp);
         const auto angles = m_controller->anglesForFrame(id, stamp);
-        if (angles["leftKnee"].isDouble()) note += QString(" · 左膝 %1°").arg(angles["leftKnee"].toDouble(),0,'f',1);
-        if (angles["rightKnee"].isDouble()) note += QString(" · 右膝 %1°").arg(angles["rightKnee"].toDouble(),0,'f',1);
         const auto session = m_controller->current();
+        const auto exercise = session ? session->exercise : motion::Exercise::Squat;
+        const bool pushUp = exercise == motion::Exercise::PushUp;
+        const bool rightLead = exercise == motion::Exercise::LungeRight;
+        const auto primary = angles[pushUp ? "leftElbow" : rightLead ? "rightKnee" : "leftKnee"];
+        const auto secondary = angles[pushUp ? "rightElbow" : rightLead ? "leftKnee" : "rightKnee"];
+        if (primary.isDouble()) note += QString(" · %1 %2°").arg(primaryExerciseLabel(exercise)).arg(primary.toDouble(),0,'f',1);
+        if (secondary.isDouble()) note += QString(" · %1 %2°").arg(secondaryExerciseLabel(exercise)).arg(secondary.toDouble(),0,'f',1);
         if (session) note += "\n" + session->sourceLabel() + " · " +
             (m_controller->poseForFrame(id, stamp).keypoints.isEmpty() ? "此帧无有效骨架" : "已匹配归档骨架");
         m_note->setText(note);
@@ -274,13 +267,18 @@ void PlaybackPage::rebuild() {
         });
     }
     if (m_state->sessions.isEmpty())
-        m_list->addWidget(label("暂无会话\n可在实时检测页创建样例会话。", true));
+        m_list->addWidget(label("暂无会话\n完成一次录像后，会话会出现在这里。", true));
     m_list->addStretch();
     m_count->setText(QString::number(m_state->sessions.size()) + " 条会话");
 }
 void PlaybackPage::refresh() {
     if (m_plainVideo) return;
     auto s = m_controller->current();
+    const auto exercise = s ? s->exercise : motion::Exercise::Squat;
+    chart->setFirstChannel(primaryExerciseAngle(exercise));
+    chart->setSecondChannel(secondaryExerciseAngle(exercise));
+    m_legend->setText(QString("<font color='#00E5FF'>●</font> %1　<font color='#77777D'>●</font> %2")
+                          .arg(primaryExerciseLabel(exercise), secondaryExerciseLabel(exercise)));
     if (s && s->archived && s->loaded) {
         chart->setSamples(s->samples, s->observedSamples);
         m_curve->show();
@@ -294,15 +292,14 @@ void PlaybackPage::refresh() {
         return;
     }
     returnToSamples();
-    video->setReferenceImageEnabled(!s || s->synthetic);
-    video->setPose(s && !s->synthetic ? core::PoseResult{} : VideoView::referencePose());
-    video->setSourceNote(s && !s->synthetic ? "外部角度序列 · 无对应视频" : QString());
-    m_note->setText(s && !s->synthetic ? "外部角度时间轴 · 来源未核验 · 无对应视频或动态骨架"
-                                        : "合成角度样例 · 静态参考图");
+    video->setReferenceImageEnabled(false);
+    video->setPose({});
+    video->setSourceNote({});
+    m_note->setText(s ? "该会话没有可回放的视频文件。" : "请选择一个已归档会话。");
     chart->setSamples(s ? s->samples : QVector<core::AngleSample>{}, s ? s->observedSamples : QVector<bool>{});
     chart->setPosition(m_controller->position());
-    video->setAvailable(s != nullptr);
-    m_play->setEnabled(s != nullptr);
+    video->setAvailable(false);
+    m_play->setEnabled(false);
     m_progress->setEnabled(s != nullptr);
     {
         QSignalBlocker b(m_progress);

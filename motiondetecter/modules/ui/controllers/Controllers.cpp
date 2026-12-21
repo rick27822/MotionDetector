@@ -1,4 +1,5 @@
 #include "Controllers.h"
+#include "modules/ui/ExerciseDisplay.h"
 #include "modules/ui/adapters/OfflineAnalysisAdapter.h"
 #include "modules/ui/adapters/PoseSampleReader.h"
 #include "modules/ui/adapters/SessionDataService.h"
@@ -32,6 +33,7 @@ QJsonObject UiConfig::toJson() const {
             {"threads", threads},
             {"storagePath", storagePath},
             {"poseModelPath", poseModelPath}, {"poseRuntimePath", poseRuntimePath},
+            {"aiApiKey", aiApiKey}, {"aiBaseUrl", aiBaseUrl}, {"aiModel", aiModel},
             {"enabledPoints", QJsonArray::fromStringList(enabledPoints)}};
 }
 bool UiConfig::fromJson(const QJsonObject &o, UiConfig &out, QString &error) {
@@ -62,6 +64,17 @@ bool UiConfig::fromJson(const QJsonObject &o, UiConfig &out, QString &error) {
     c.storagePath = o.value("storagePath").toString();
     c.poseModelPath = o.value("poseModelPath").toString();
     c.poseRuntimePath = o.value("poseRuntimePath").toString();
+    if ((o.contains("aiApiKey") && !o.value("aiApiKey").isString()) ||
+        (o.contains("aiBaseUrl") && !o.value("aiBaseUrl").isString()) ||
+        (o.contains("aiModel") && !o.value("aiModel").isString())) {
+        error = "AI 配置字段格式无效";
+        return false;
+    }
+    c.aiApiKey = o.value("aiApiKey").toString();
+    c.aiBaseUrl = o.value("aiBaseUrl").toString("https://api.openai.com/v1").trimmed();
+    c.aiModel = o.value("aiModel").toString("gpt-4o-mini").trimmed();
+    if (c.aiBaseUrl.isEmpty()) c.aiBaseUrl = "https://api.openai.com/v1";
+    if (c.aiModel.isEmpty()) c.aiModel = "gpt-4o-mini";
     c.enabledPoints.clear();
     for (auto v : o.value("enabledPoints").toArray())
         c.enabledPoints.append(v.toString());
@@ -294,8 +307,7 @@ qint64 DetectionController::recordingMs() const {
     return m_state->recording && m_clock.isValid() ? m_clock.elapsed() : 0;
 }
 SessionController::SessionController(AppState *s, QString d, QObject *p)
-    : QObject(p), m_state(s), m_directory(std::move(d)),
-      m_analysis(std::make_unique<OfflineAnalysisAdapter>()) {
+    : QObject(p), m_state(s), m_directory(std::move(d)) {
     m_data = new SessionDataService(m_directory, this);
     connect(m_data, &SessionDataService::listed, this, [this](const QJsonArray &items, const QString &error) {
         m_historyReady = true;
@@ -342,40 +354,46 @@ SessionController::SessionController(AppState *s, QString d, QObject *p)
         emit scoringFinished(id,error.isEmpty());
     });
     QTimer::singleShot(0, m_data, &SessionDataService::list);
-    QVector<core::AngleSample> samples;
-    if (!PoseSampleReader::readSeries(":/fixtures/series.jsonl", samples, m_loadError))
-        return;
-    for (int i = 0; i < 3; i++) {
-        DemoSession a;
-        a.id = QString("sample-%1").arg(42 - i, 3, 10, QChar('0'));
-        a.name = i == 2 ? "引体向上 #018" : "深蹲训练 #0" + QString::number(42 - i);
-        a.date = i == 0 ? "10-16 14:20" : "10-15 09:12";
-        a.samples = samples;
-        if (i == 2)
-            a.status = "角度样例";
-        m_state->sessions.append(a);
-    }
-    QFile saved(m_directory + "/demo-sessions.json");
-    if (saved.open(QFile::ReadOnly)) {
-        auto doc = QJsonDocument::fromJson(saved.readAll());
-        for (auto value : doc.array()) {
-            auto o = value.toObject();
-            if (!o.value("id").toString().startsWith("demo-"))
-                continue;
+    // Test fixtures are available only to the automated test process. A normal
+    // installation starts with an empty session list and uses archived recordings.
+    if (qEnvironmentVariableIsSet("MOTIONDETECTER_TEST_MODE")) {
+        QVector<core::AngleSample> samples;
+        if (!PoseSampleReader::readSeries(":/fixtures/series.jsonl", samples, m_loadError))
+            return;
+        for (int i = 0; i < 3; i++) {
             DemoSession a;
-            a.id = o.value("id").toString();
-            a.name = o.value("name").toString();
-            a.date = o.value("date").toString();
-            a.durationMs = qBound<qint64>(qint64(1), o.value("durationMs").toVariant().toLongLong(),
-                                          qint64(12573));
-            a.status = "样例录制 · 无视频";
-            for (const auto &v : samples)
-                if (v.t <= a.durationMs)
-                    a.samples.append(v);
-            m_state->sessions.prepend(a);
+            a.id = QString("sample-%1").arg(42 - i, 3, 10, QChar('0'));
+            a.name = i == 2 ? "引体向上 #018" : "深蹲训练 #0" + QString::number(42 - i);
+            a.date = i == 0 ? "10-16 14:20" : "10-15 09:12";
+            a.samples = samples;
+            if (i == 2) a.status = "角度样例";
+            m_state->sessions.append(a);
         }
+        QFile saved(m_directory + "/demo-sessions.json");
+        if (saved.open(QFile::ReadOnly)) {
+            auto doc = QJsonDocument::fromJson(saved.readAll());
+            for (auto value : doc.array()) {
+                auto o = value.toObject();
+                if (!o.value("id").toString().startsWith("demo-")) continue;
+                DemoSession a;
+                a.id = o.value("id").toString();
+                a.name = o.value("name").toString();
+                a.date = o.value("date").toString();
+                a.durationMs = qBound<qint64>(qint64(1), o.value("durationMs").toVariant().toLongLong(),
+                                              qint64(12573));
+                a.status = "样例录制 · 无视频";
+                for (const auto &v : samples)
+                    if (v.t <= a.durationMs) a.samples.append(v);
+                m_state->sessions.prepend(a);
+            }
+        }
+        m_seed = m_state->sessions;
+        m_state->sessionId = "sample-042";
+        m_state->deviceId = "iphone";
+        m_state->deviceName = "iPhone 15 Pro";
+        m_state->connected = true;
+        m_state->detecting = true;
     }
-    m_seed = m_state->sessions;
     m_timer.setInterval(33);
     connect(&m_timer, &QTimer::timeout, this, [this] {
         auto s = current();
@@ -416,7 +434,7 @@ void SessionController::select(const QString &id) {
         }
     }
     if (!found) {
-        emit feedback("样例会话不存在", false);
+        emit feedback("会话不存在", false);
         return;
     }
     activate(id);
@@ -444,7 +462,7 @@ void SessionController::activate(const QString &id) {
 void SessionController::togglePlayback() {
     auto s = current();
     if (!s) {
-        emit feedback("没有可播放的样例会话", false);
+        emit feedback("没有可播放的会话", false);
         return;
     }
     m_playing = !m_playing;
@@ -521,7 +539,7 @@ AnalysisViewData SessionController::analysis() const {
         a.scoreAvailable = m["qualityScore"].isDouble(); a.scorePercent = 10*m["qualityScore"].toDouble();
         a.repetitions = m["repCount"].toInteger(); a.grade = m["grade"].toString("未评分");
         a.ruleVersion = m["ruleVersion"].toString();
-        if (!a.valid) a.error = "当前会话没有足够的有效左膝角度";
+        if (!a.valid) a.error = "当前会话没有足够的有效" + primaryExerciseLabel(s->exercise) + "角度";
         a.scoring=m["scoring"].toObject();
         if(!a.scoring.isEmpty()) {
             a.scoreAvailable=a.scoring["total"].isDouble();a.scorePercent=a.scoring["total"].toDouble();
@@ -530,7 +548,7 @@ AnalysisViewData SessionController::analysis() const {
         }
         return a;
     }
-    auto a=s ? m_analysis->analyze(s->samples) : AnalysisViewData{};
+    auto a=s ? OfflineAnalysisAdapter(s->exercise).analyze(s->samples) : AnalysisViewData{};
     if(s) {
         a.scoring=s->document["metrics"].toObject()["scoring"].toObject();
         if(!a.scoring.isEmpty()) { a.scoreAvailable=a.scoring["total"].isDouble();a.scorePercent=a.scoring["total"].toDouble();a.grade=a.scoring["grade"].toString(); }
@@ -539,12 +557,16 @@ AnalysisViewData SessionController::analysis() const {
 }
 QJsonObject SessionController::scoringRule() const {
     const auto session=current();
-    return session && session->document.contains("actionScoringRule") ? session->document["actionScoringRule"].toObject() : motion::defaultActionScoringRule();
+    return session && session->document.contains("actionScoringRule")
+               ? session->document["actionScoringRule"].toObject()
+               : motion::defaultActionScoringRule(session ? session->exercise : motion::Exercise::Squat);
 }
 bool SessionController::scoreCurrent(const QJsonObject &rule) {
     const auto session=current();
     if(!session || !session->loaded || m_state->captureRecording) { emit feedback("请先选择已加载的会话并结束录像。",false);return false; }
-    QJsonObject normalized;const auto checked=motion::normalizeActionScoringRule(rule,normalized);
+    auto requested=rule;
+    if (!requested.contains("version")) requested["version"]=scoringRule()["version"];
+    QJsonObject normalized;const auto checked=motion::normalizeActionScoringRule(requested,normalized);
     if(!checked.ok()) { emit feedback(checked.message,false);return false; }
     if(session->archived) { m_data->score(session->id,normalized,++m_selectionRequest);emit feedback("正在计算逐次工程评分…",true);return true; }
     QJsonObject document=session->document;QJsonArray frames;
@@ -556,6 +578,7 @@ bool SessionController::scoreCurrent(const QJsonObject &rule) {
     }
     document["frames"]=frames;document["poses"]=QJsonArray();document["sourceSessionId"]=session->id;
     document["timeBase"]=QJsonArray{1,90000};document["sourceKind"]=session->synthetic?"synthetic":"external-unverified";
+    document["actionType"]=motion::exerciseId(session->exercise);
     QJsonObject score;const auto result=motion::calculateActionScores(document,normalized,score);
     if(!result.ok()) { emit feedback(result.message,false);return false; }
     const auto id=session->id;
@@ -570,6 +593,7 @@ bool SessionController::exportScores(const QString &path) {
     m_data->exportFile(session->id,path,"scores-csv");return true;
 }
 bool SessionController::importAngles(const QString &path) {
+    const auto exercise = m_state->exercise;
     QString error;
     QVector<core::AngleSample> samples;
     if (QFileInfo(path).size()>16*1024*1024) error="离线输入超过16MB，请先截取短片段";
@@ -586,11 +610,12 @@ bool SessionController::importAngles(const QString &path) {
     if (error.isEmpty() && !samples.isEmpty() && samples.last().t>std::numeric_limits<int>::max())
         error="角度时间超过当前播放器范围，请先将片段时间归零";
     if (error.isEmpty()) {
-        const auto result=m_analysis->analyze(samples);
-        if (!result.valid) error="无法分析左膝序列："+result.error;
+        const auto result=OfflineAnalysisAdapter(exercise).analyze(samples);
+        if (!result.valid) error="无法分析角度序列："+result.error;
     }
     if (!error.isEmpty()) { emit feedback("导入失败："+error,false); return false; }
     DemoSession session;
+    session.exercise=exercise;
     session.id="import-"+QUuid::createUuid().toString(QUuid::WithoutBraces);
     session.name=QFileInfo(path).fileName();
     session.date=QDateTime::currentDateTime().toString("MM-dd HH:mm");
@@ -628,14 +653,19 @@ bool SessionController::exportSample(const QString &path, bool csv) {
         return true;
     }
     QByteArray data;
+    const bool pushUp = s->exercise == motion::Exercise::PushUp;
+    const bool lunge = motion::isLunge(s->exercise);
     if (csv) {
         data = "\xEF\xBB\xBF";
-        data += "time_ms,left_knee_deg,right_knee_deg,trunk_deg,source\n";
+        data += lunge ? "time_ms,front_knee_deg,rear_knee_deg,trunk_deg,front_leg,source\n"
+                      : pushUp ? "time_ms,left_elbow_deg,right_elbow_deg,left_hip_deg,source\n"
+                               : "time_ms,left_knee_deg,right_knee_deg,trunk_deg,source\n";
         for (const auto &p : s->samples) {
             QString line = QString::number(p.t);
-            for (auto j :
-                 {core::JointAngle::LeftKnee, core::JointAngle::RightKnee, core::JointAngle::Trunk})
+            for (auto j : {primaryExerciseAngle(s->exercise), secondaryExerciseAngle(s->exercise),
+                           pushUp ? core::JointAngle::LeftHip : core::JointAngle::Trunk})
                 line += "," + (p.hasAngle(j) ? QString::number(p.angle(j), 'f', 3) : QString());
+            if (lunge) line += s->exercise == motion::Exercise::LungeRight ? ",right" : ",left";
             data += line.toUtf8() + (s->synthetic ? ",synthetic-ui-sample\n" : ",external-unverified\n");
         }
     } else {
@@ -650,13 +680,14 @@ bool SessionController::exportSample(const QString &path, bool csv) {
             "评分为可配置的工程试验参考。本摘要由UI导出。</p><h2>%2</h2><p>会话：%3 · 采样点：%4</p>")
             .arg(s->synthetic ? "合成样例，不用于真人评估" : "外部文件，来源未核验",
                  s->name.toHtmlEscaped(),s->id.toHtmlEscaped()).arg(s->samples.size());
-        html+="<table>";
-        const QList<QPair<QString,QString>> rows={
-            {"最大左膝角",numeric(a.valid,a.maximum,"°")},{"左膝ROM",numeric(a.valid,a.rom,"°")},
+        html+="<p>动作："+QString(motion::exerciseName(s->exercise))+"</p><table>";
+        QList<QPair<QString,QString>> rows={
+            {"最大"+primaryExerciseLabel(s->exercise)+"角",numeric(a.valid,a.maximum,"°")},
+            {primaryExerciseLabel(s->exercise)+" ROM",numeric(a.valid,a.rom,"°")},
             {"峰值角速度",numeric(a.valid&&a.speedAvailable,a.peakSpeed,"°/s")},
-            {"双膝ROM对称性",numeric(a.valid&&a.symmetryAvailable,a.symmetryPercent,"%")},
             {"完整动作次数",a.valid ? QString::number(a.repetitions) : "不可用"},
             {"综合评分",a.scoreAvailable ? numeric(true,a.scorePercent,"/100") : "未评分"}};
+        if (!lunge) rows.insert(3,{pushUp?"双肘ROM对称性":"双膝ROM对称性",numeric(a.valid&&a.symmetryAvailable,a.symmetryPercent,"%")});
         for (const auto &row:rows) html+="<tr><td>"+row.first+"</td><td>"+row.second+"</td></tr>";
         html+="</table><p>算法规则版本："+a.ruleVersion.toHtmlEscaped()+"</p>"+motion::actionScoringHtml(a.scoring)+"</html>";
         data = html.toUtf8();
@@ -708,6 +739,7 @@ void SessionController::acceptDocument(const QJsonObject &document, bool selecte
         emit feedback("会话时长超过当前播放器支持范围", false); return;
     }
     DemoSession session;
+    session.exercise=motion::exerciseFromId(document["actionType"].toString().toStdString());
     session.id = document["id"].toString(); session.name = document["name"].toString();
     session.date = QDateTime::fromString(document["startedAtUtc"].toString(), Qt::ISODateWithMs)
                        .toLocalTime().toString("MM-dd HH:mm");

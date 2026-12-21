@@ -25,6 +25,7 @@
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QTableWidget>
+#include <QTextEdit>
 #include <limits>
 using namespace ui;
 class PreviewPaintCounter : public QObject {
@@ -68,6 +69,79 @@ class UiTests : public QObject {
             c->onPoseReady(livePose(start + i * 200, angles[i]), token);
     }
   private slots:
+    void lungeCountsWithSelectedFrontLeg_data() {
+        QTest::addColumn<bool>("rightLead");
+        QTest::newRow("left-front") << false;
+        QTest::newRow("right-front") << true;
+    }
+    void lungeCountsWithSelectedFrontLeg() {
+        QFETCH(bool, rightLead);
+        QTemporaryDir directory;
+        MainWindow window(directory.path());
+        const auto exercise = window.findChild<QComboBox *>("liveExercise");
+        QVERIFY(exercise);
+        exercise->setCurrentIndex(exercise->findData(rightLead ? "lunge-right" : "lunge-left"));
+        const auto token = window.beginRealtimeInput("弓步蹲合成数据");
+        QVERIFY(!exercise->isEnabled());
+        const auto front = rightLead ? core::JointAngle::RightKnee : core::JointAngle::LeftKnee;
+        const auto rear = rightLead ? core::JointAngle::LeftKnee : core::JointAngle::RightKnee;
+        const auto sample = [&](qint64 time, float frontDeg, float rearDeg) {
+            core::PoseResult pose;
+            pose.detected = true;
+            pose.timestampMs = time;
+            pose.frameId = int(time / 200);
+            pose.setAngle(front, frontDeg);
+            if (rearDeg >= 0) pose.setAngle(rear, rearDeg);
+            window.realtime()->onPoseReady(pose, token);
+        };
+        sample(0, 165, 155);
+        sample(200, 90, 155);
+        sample(400, 125, 145);
+        sample(600, 165, 155);
+        QCOMPARE(window.realtime()->result().completedReps, quint64(0));
+        sample(800, 95, 120);
+        sample(1000, 125, -1);
+        sample(1200, 165, 155);
+        QCOMPARE(window.realtime()->result().completedReps, quint64(0));
+        sample(1400, 92, 132);
+        sample(1600, 130, 140);
+        sample(1800, 165, 150);
+        QCOMPARE(window.realtime()->result().completedReps, quint64(1));
+    }
+    void pushUpCountsElbowCyclesAndInterruptsInvalidFrames() {
+        QTemporaryDir directory;
+        MainWindow window(directory.path());
+        const auto exercise = window.findChild<QComboBox *>("liveExercise");
+        QVERIFY(exercise);
+        exercise->setCurrentIndex(exercise->findData("push-up"));
+        QVERIFY(window.state()->exercise == motion::Exercise::PushUp);
+        const auto token = window.beginRealtimeInput("俯卧撑测试");
+        QVERIFY(!exercise->isEnabled());
+        const auto pushUpFrame = [&](qint64 t, float elbow, float trunk) {
+            auto pose = livePose(t, 175);
+            pose.setAngle(core::JointAngle::Trunk, trunk);
+            if (elbow >= 0) pose.setAngle(core::JointAngle::LeftElbow, elbow);
+            window.realtime()->onPoseReady(pose, token);
+        };
+        pushUpFrame(0, 165, 80);
+        pushUpFrame(200, 90, 80);
+        pushUpFrame(400, -1, 80);
+        pushUpFrame(600, 165, 80);
+        QCOMPARE(window.realtime()->result().completedReps, quint64(0));
+        pushUpFrame(800, 90, 80);
+        pushUpFrame(1000, 130, 80);
+        pushUpFrame(1200, 165, 80);
+        QCOMPARE(window.realtime()->result().completedReps, quint64(1));
+        pushUpFrame(1400, 90, 0);
+        pushUpFrame(1600, 130, 0);
+        pushUpFrame(1800, 165, 0);
+        QCOMPARE(window.realtime()->result().completedReps, quint64(1));
+        window.endRealtimeInput(token);
+        QVERIFY(exercise->isEnabled());
+        exercise->setCurrentIndex(exercise->findData("squat"));
+        completeRep(window.realtime(), window.beginRealtimeInput("深蹲测试"));
+        QCOMPARE(window.realtime()->result().completedReps, quint64(1));
+    }
     void posePipelineExplicitBackendAndNoFallback() {
         PosePipeline pipeline;
         QTemporaryDir dir;
@@ -1185,6 +1259,38 @@ class UiTests : public QObject {
         QVERIFY(qAbs(w.state()->config.confidence - .61f) < .001f);
         MainWindow restarted(dir.path());
         QVERIFY(qAbs(restarted.state()->config.confidence - .61f) < .001f);
+    }
+    void storagePathFitsSettingsCardAtMinimumWindowSize() {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const auto path = dir.filePath("录像与训练记录/" + QString(72, 'a') + "/导出报告");
+        {
+            AppState state;
+            SettingsController settings(&state, dir.path());
+            auto config = state.config;
+            config.storagePath = path;
+            QVERIFY(settings.apply(config));
+        }
+
+        MainWindow window(dir.path());
+        window.resize(window.minimumSize());
+        window.show();
+        window.navigate(PageId::Settings);
+        QApplication::processEvents();
+
+        const auto displayed = window.findChild<QTextEdit *>("currentStorageDirectory");
+        const auto change = window.findChild<QPushButton *>("storageDirectory");
+        QVERIFY(displayed && displayed->isVisible());
+        QVERIFY(change && change->isVisible());
+        QCOMPARE(displayed->toPlainText(), QDir::toNativeSeparators(path));
+        const auto textSize = displayed->document()->size();
+        QVERIFY(textSize.height() > displayed->fontMetrics().height());
+        QVERIFY(textSize.width() <= displayed->viewport()->width());
+        QVERIFY(textSize.height() <= displayed->viewport()->height());
+        QVERIFY(displayed->parentWidget()->contentsRect().contains(displayed->geometry()));
+        const auto changeBottom = change->mapTo(displayed->parentWidget(), change->rect().bottomLeft());
+        QVERIFY(changeBottom.y() < displayed->geometry().top());
+        snapshot(window, "settings-storage-directory");
     }
     void corruptConfigDoesNotGetOverwrittenOnStartup() {
         QTemporaryDir dir;

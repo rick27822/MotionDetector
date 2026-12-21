@@ -1,5 +1,6 @@
 #pragma once
 #include "IAnalysisService.h"
+#include "Exercise.h"
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -21,6 +22,7 @@ struct AnalysisConfig {
     double bottomDeg = 120;
     std::int64_t maxGapMs = 500;
     std::int64_t minCycleMs = 500;
+    Exercise exercise = Exercise::Squat;
 };
 class AnalysisEngine final : public IAnalysisService {
     AnalysisConfig config_;
@@ -60,7 +62,10 @@ public:
                 return out;
             }
         }
-        // M1 primary metric: LEFT knee only. Never mix sides into one curve/derivative.
+        // Use one fixed side for the primary curve, speed and cycle boundaries.
+        const bool pushUp = config_.exercise == Exercise::PushUp;
+        const bool lunge = isLunge(config_.exercise);
+        const bool rightLead = config_.exercise == Exercise::LungeRight;
         bool have = false, previousValid = false;
         double lo = 180, hi = 0, speed = 0, previous = 0;
         std::int64_t previousTime = 0, start = 0;
@@ -73,22 +78,23 @@ public:
         double maxTrunk = 0;
         for (const auto& p : poses) {
             CurvePoint point; point.timestampMs = p.timestampMs;
-            point.leftKnee = p.leftKnee; point.rightKnee = p.rightKnee;
-            point.leftKnee.valid = usable(p.leftKnee); point.rightKnee.valid = usable(p.rightKnee);
+            point.leftKnee = pushUp ? p.leftElbow : rightLead ? p.rightKnee : p.leftKnee;
+            point.rightKnee = pushUp ? p.rightElbow : rightLead ? p.leftKnee : p.rightKnee;
+            point.leftKnee.valid = usable(point.leftKnee); point.rightKnee.valid = usable(point.rightKnee);
             out.metrics.kneeCurve.push_back(point);
             if (point.leftKnee.valid && point.rightKnee.valid) {
                 ++pairedCount;
-                leftLo = std::min(leftLo, p.leftKnee.degrees);
-                leftHi = std::max(leftHi, p.leftKnee.degrees);
-                rightLo = std::min(rightLo, p.rightKnee.degrees);
-                rightHi = std::max(rightHi, p.rightKnee.degrees);
+                leftLo = std::min(leftLo, point.leftKnee.degrees);
+                leftHi = std::max(leftHi, point.leftKnee.degrees);
+                rightLo = std::min(rightLo, point.rightKnee.degrees);
+                rightHi = std::max(rightHi, point.rightKnee.degrees);
             }
             const bool trunkUsable = usable(p.trunk) && p.trunk.degrees <= 90;
             completeCoverage = completeCoverage && point.leftKnee.valid && point.rightKnee.valid &&
                 trunkUsable && (!previousValid || p.timestampMs-previousTime <= config_.maxGapMs);
             if (trunkUsable) maxTrunk = std::max(maxTrunk, p.trunk.degrees);
             if (!point.leftKnee.valid) { previousValid = false; phase = Unarmed; continue; }
-            const double angle = p.leftKnee.degrees;
+            const double angle = point.leftKnee.degrees;
             have = true; lo = std::min(lo, angle); hi = std::max(hi, angle);
             const bool connected = previousValid && p.timestampMs - previousTime <= config_.maxGapMs;
             if (connected) {
@@ -96,17 +102,22 @@ public:
                 out.metrics.angularSpeedAvailable = true;
             }
             if (!connected) phase = Unarmed;
-            if (phase == Unarmed) {
+            const bool atBottom = angle <= config_.bottomDeg &&
+                                  (!lunge || point.rightKnee.degrees <= lungeRearBottomDeg);
+            if ((pushUp && trunkUsable && p.trunk.degrees < pushUpMinimumTorsoTiltDeg) ||
+                (lunge && !point.rightKnee.valid))
+                phase = Unarmed;
+            else if (phase == Unarmed) {
                 if (angle >= config_.standingDeg) { phase = Standing; start = p.timestampMs; cycleLo = cycleHi = angle; }
             } else if (phase == Standing) {
                 if (angle >= config_.standingDeg) { start = p.timestampMs; cycleLo = cycleHi = angle; }
                 else {
-                    phase = angle <= config_.bottomDeg ? Bottom : Descending;
+                    phase = atBottom ? Bottom : Descending;
                     cycleLo = std::min(cycleLo, angle); cycleHi = std::max(cycleHi, angle);
                 }
             } else {
                 cycleLo = std::min(cycleLo, angle); cycleHi = std::max(cycleHi, angle);
-                if (angle <= config_.bottomDeg) phase = Bottom;
+                if (atBottom) phase = Bottom;
                 if (angle >= config_.standingDeg) {
                     if (phase == Bottom && p.timestampMs-start >= config_.minCycleMs) {
                         CycleMetrics c; c.startMs = start; c.endMs = p.timestampMs;
@@ -118,20 +129,25 @@ public:
             }
             previousValid = true; previousTime = p.timestampMs; previous = angle;
         }
-        if (!have) { fail(out, Status::NoData, "No usable LEFT knee samples"); return out; }
+        if (!have) {
+            fail(out, Status::NoData, pushUp ? "没有有效的左肘角度" :
+                         lunge ? "没有有效的前腿膝角度" : "No usable LEFT knee samples");
+            return out;
+        }
         auto& m = out.metrics;
         m.valid = true; m.kneeMinDeg = lo; m.kneeMaxDeg = hi; m.kneeRomDeg = hi-lo;
         m.peakAngularSpeedDegPerSec = speed;
         // Descriptive ROM symmetry on matched valid frames, not a posture judgement.
         const double leftRom = leftHi-leftLo, rightRom = rightHi-rightLo;
-        if (pairedCount >= 3 && std::max(leftRom, rightRom) > 1e-6) {
+        if (!lunge && pairedCount >= 3 && std::max(leftRom, rightRom) > 1e-6) {
             m.symmetryAvailable = true;
             m.symmetryScore = std::min(leftRom, rightRom) / std::max(leftRom, rightRom);
         }
         m.grade = "UNSCORED";
-        m.ruleVersion = q.enabled ? q.version : "M1-metrics-v0.2-unscored";
+        m.ruleVersion = lunge ? "lunge-metrics-v1" :
+                        pushUp ? "push-up-metrics-v1" : q.enabled ? q.version : "M1-metrics-v0.2-unscored";
         // Require complete input and a completed cycle before producing any quality score.
-        if (q.enabled && completeCoverage && !m.cycles.empty() && m.symmetryAvailable) {
+        if (config_.exercise == Exercise::Squat && q.enabled && completeCoverage && !m.cycles.empty() && m.symmetryAvailable) {
             double meanCycleRom = 0;
             for (const auto& cycle : m.cycles) meanCycleRom += cycle.kneeRomDeg;
             meanCycleRom /= static_cast<double>(m.cycles.size());

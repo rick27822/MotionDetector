@@ -86,7 +86,15 @@ void RealtimeController::synchronize() {
         emit changed();
         return;
     }
-    m_service.reset();
+    motion::RealtimeAnalysisConfig rule;
+    const auto exercise = m_state->exercise;
+    rule.pushUp = exercise == motion::Exercise::PushUp;
+    rule.lunge = motion::isLunge(exercise);
+    rule.rightLead = exercise == motion::Exercise::LungeRight;
+    rule.standingDeg = motion::topAngle(exercise);
+    rule.bottomDeg = motion::bottomAngle(exercise);
+    rule.rearBottomDeg = motion::lungeRearBottomDeg;
+    m_service = motion::RealtimeAnalysisService(rule);
     clearPose();
     m_poseTimestamp = -1;
     m_startedAt = m_clock.elapsed();

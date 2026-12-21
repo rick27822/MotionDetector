@@ -34,6 +34,7 @@ add_library(motion_ui STATIC
     modules/pose/OnnxBackend.cpp modules/pose/OnnxBackend.h
     modules/pose/JointAngleCalculator.cpp modules/pose/JointAngleCalculator.h
     modules/pose/SkeletonPainter.cpp modules/pose/SkeletonPainter.h
+    modules/ai/AiSuggestionService.cpp modules/ai/AiSuggestionService.h
     app/AppState.h
     modules/ui/theme/Theme.cpp modules/ui/theme/Theme.h
     modules/ui/widgets/Controls.cpp modules/ui/widgets/Controls.h
@@ -76,11 +77,11 @@ if(BUILD_TESTING)
     qt_add_executable(ui_tests tests/ui_tests.cpp)
     target_link_libraries(ui_tests PRIVATE motion_ui Qt6::Test)
     add_test(NAME ui_contracts COMMAND ui_tests)
-    set_tests_properties(ui_contracts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(ui_contracts PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MOTIONDETECTER_TEST_MODE=1")
     qt_add_executable(session_ui_tests tests/session_ui_tests.cpp)
     target_link_libraries(session_ui_tests PRIVATE motion_ui Qt6::Test)
     target_compile_definitions(session_ui_tests PRIVATE MOTION_REPO_DIR="${CMAKE_CURRENT_SOURCE_DIR}/..")
     add_test(NAME archived_sessions COMMAND session_ui_tests)
-    set_tests_properties(archived_sessions PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+    set_tests_properties(archived_sessions PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;MOTIONDETECTER_TEST_MODE=1")
 endif()
 install(TARGETS motiondetecter BUNDLE DESTINATION . RUNTIME DESTINATION bin)
