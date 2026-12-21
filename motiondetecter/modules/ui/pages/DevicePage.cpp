@@ -13,30 +13,29 @@ DevicePage::DevicePage(AppState *s, DeviceController *controller, RealtimePage *
     : QWidget(p), m_state(s) {
     setObjectName("page");
     auto root = new QVBoxLayout(this);
-    root->setContentsMargins(24, 24, 24, 24);
-    root->setSpacing(16);
-    root->addWidget(title("设备连接"));
+    root->setContentsMargins(20, 18, 20, 18);
+    root->setSpacing(14);
 
     auto columns = new QHBoxLayout;
-    columns->setSpacing(20);
+    columns->setSpacing(14);
     auto pairing = new CardWidget("手机配对", this);
     pairing->setMinimumWidth(340);
     auto qr = label("点击“连接手机”生成二维码", true);
     qr->setObjectName("liveDeviceQR");
     qr->setAlignment(Qt::AlignCenter);
-    qr->setMinimumSize(265, 265);
-    pairing->body->addWidget(qr);
+    qr->setFixedSize(272, 272);
+    qr->setStyleSheet("background:#13161A;border:1px solid #303640;border-radius:10px;");
+    pairing->body->addWidget(qr, 0, Qt::AlignHCenter);
     auto qrHint = label("手机和电脑连接同一 Wi-Fi，用手机浏览器扫码。", true);
     qrHint->setWordWrap(true);
     pairing->body->addWidget(qrHint);
-    pairing->body->addStretch();
-    columns->addWidget(pairing, 1);
 
     auto details = new CardWidget("采集设备", this);
     auto deviceName = title("未连接");
     deviceName->setObjectName("liveDeviceName");
     auto status = label("选择摄像头后开始采集", true);
     status->setObjectName("liveDeviceStatus");
+    status->setWordWrap(true);
     auto metrics = label("—", true);
     metrics->setObjectName("liveDeviceMetrics");
     details->body->addWidget(deviceName);
@@ -45,7 +44,8 @@ DevicePage::DevicePage(AppState *s, DeviceController *controller, RealtimePage *
 
     auto cameras = new QComboBox;
     cameras->setObjectName("cameraDeviceList");
-    auto refreshDevices = button("刷新摄像头列表", "refreshCaptureDevices");
+    cameras->setAccessibleName("本机摄像头");
+    auto refreshDevices = button("刷新列表", "refreshCaptureDevices");
     const auto refreshCameraList = [=] {
         const auto selected = cameras->currentData();
         cameras->clear();
@@ -57,8 +57,10 @@ DevicePage::DevicePage(AppState *s, DeviceController *controller, RealtimePage *
     };
     connect(refreshDevices, &QPushButton::clicked, this, refreshCameraList);
     refreshCameraList();
-    details->body->addWidget(cameras);
-    details->body->addWidget(refreshDevices);
+    auto cameraPicker = new QHBoxLayout;
+    cameraPicker->addWidget(cameras, 1);
+    cameraPicker->addWidget(refreshDevices);
+    details->body->addLayout(cameraPicker);
 
     auto pcButton = button("连接电脑摄像头", "liveConnectPC", "primary");
     auto phoneButton = button("连接手机", "liveConnectPhone");
@@ -70,11 +72,14 @@ DevicePage::DevicePage(AppState *s, DeviceController *controller, RealtimePage *
     auto disconnect = button("断开连接", "liveDisconnectDevice", "danger");
     disconnect->setEnabled(false);
     details->body->addWidget(pcButton);
-    details->body->addWidget(phoneButton);
+    pairing->body->addWidget(phoneButton);
+    pairing->body->addStretch();
     details->body->addWidget(disconnect);
     details->body->addStretch();
     columns->addWidget(details, 1);
-    root->addLayout(columns, 1);
+    columns->addWidget(pairing, 1);
+    root->addLayout(columns);
+    root->addStretch();
 
     m_status = label("连接成功后可在实时检测页启动姿态分析。", true);
     m_status->setWordWrap(true);

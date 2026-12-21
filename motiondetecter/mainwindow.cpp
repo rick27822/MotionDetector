@@ -46,22 +46,21 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
     right->setSpacing(0);
     auto top = new QWidget;
     top->setObjectName("topbar");
-    top->setFixedHeight(48);
+    top->setAttribute(Qt::WA_StyledBackground);
+    top->setFixedHeight(58);
     auto header = new QHBoxLayout(top);
-    header->setContentsMargins(12, 8, 12, 8);
-    header->setSpacing(8);
+    header->setContentsMargins(20, 8, 20, 8);
+    header->setSpacing(10);
     m_title = title("");
+    m_title->setProperty("role", "pageTitle");
     header->addWidget(m_title);
     header->addStretch();
     m_recordStatus = label("");
-    m_recordStatus->setStyleSheet(
-        "color:#FF4767;font-family:'SF "
-        "Mono',monospace;font-size:11px;background:#1C1C1E;border-radius:6px;padding:6px;");
+    m_recordStatus->setProperty("role", "recording");
     header->addWidget(m_recordStatus);
     m_recordStatus->hide();
     m_backendStatus = label("未连接姿态服务");
-    m_backendStatus->setStyleSheet(
-        "color:#A1A1AA;font-size:11px;background:#151718;border-radius:6px;padding:6px;");
+    m_backendStatus->setProperty("role", "status");
     header->addWidget(m_backendStatus);
     right->addWidget(top);
     m_pages = new QStackedWidget;
@@ -230,13 +229,6 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
     connect(m_detection, &DetectionController::elapsedChanged, this, [this](qint64 ms) {
         m_recordStatus->setText("● REC " + core::formatDuration(ms));
     });
-    connect(m_state, &AppState::sessionChanged, this, [this] {
-        if (currentPage() == PageId::Analysis)
-            navigate(PageId::Analysis);
-    });
-    connect(m_state, &AppState::exerciseChanged, this, [this] {
-        if (currentPage() == PageId::Realtime) navigate(PageId::Realtime);
-    });
     connect(m_realtime, &RealtimeController::changed, this, [this] {
         if (m_realtime->enabled())
             m_backendStatus->setText(m_realtime->sourceName() + " · 实时提示已接入");
@@ -249,6 +241,10 @@ MainWindow::MainWindow(const QString &directory, QWidget *parent) : QMainWindow(
     if (!m_sessions->loadError().isEmpty())
         QTimer::singleShot(
             0, this, [this] { showFeedback("历史会话读取失败：" + m_sessions->loadError(), false); });
+}
+MainWindow::~MainWindow() {
+    // SessionController can report pending archive work while its parent is being destroyed.
+    disconnect(m_sessions, &SessionController::feedback, this, &MainWindow::showFeedback);
 }
 QString MainWindow::beginRealtimeInput(const QString &sourceName) {
     m_replay->clear();
@@ -307,16 +303,8 @@ void MainWindow::navigate(PageId page) {
         return;
     m_pages->setCurrentIndex(index);
     m_sidebar->setCurrent(page);
-    const QStringList names = {"实时检测 · " + QString(motion::exerciseName(m_state->exercise)),
-                               "设备连接 · 手机摄像头接入",
-                               "检测配置 · 模型与参数",
-                               "录像回放 · 会话管理",
-                               "数据分析",
-                               "系统设置"};
-    QString name = names[index];
-    if (page == PageId::Analysis && m_sessions->current())
-        name += " · " + m_sessions->current()->name;
-    m_title->setText(name);
+    const QStringList names = {"实时检测", "设备连接", "检测配置", "录像回放", "数据分析", "系统设置"};
+    m_title->setText(names[index]);
     m_backendStatus->setVisible(page == PageId::Realtime);
     m_toast->raise();
 }

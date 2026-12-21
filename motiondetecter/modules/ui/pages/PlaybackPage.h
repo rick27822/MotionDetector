@@ -18,9 +18,6 @@ class PlaybackPage : public QWidget {
     ChartView *chart;
     void openRecording(const QString &path);
 
-  protected:
-    void resizeEvent(QResizeEvent *) override;
-
   private:
     AppState *m_state;
     SessionController *m_controller;

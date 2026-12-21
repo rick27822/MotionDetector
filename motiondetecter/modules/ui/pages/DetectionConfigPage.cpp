@@ -15,10 +15,9 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
     scroll->setWidgetResizable(true);
     auto content = new QWidget;
     auto root = new QVBoxLayout(content);
-    root->setContentsMargins(24, 24, 24, 24);
-    root->setSpacing(20);
+    root->setContentsMargins(20, 18, 20, 18);
+    root->setSpacing(14);
     auto pageHeading = title("姿态估计模型");
-    pageHeading->setFixedHeight(17);
     root->addWidget(pageHeading);
     auto modelRow = new QWidget;
     modelRow->setFixedHeight(65);
@@ -97,7 +96,9 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
     status->setObjectName("posePipelineStatus");
     status->setWordWrap(true);
     live->body->addWidget(status);
-    live->body->addWidget(label("电脑和手机摄像头收到画面后自动启动 ONNX。本地视频收到画面后可手动启动 ONNX。留空时自动使用随应用提供的模型和运行库；加载失败会明确提示。",true));
+    auto modelNote = label("摄像头出帧后自动启动 ONNX；本地视频可手动启动。路径留空时使用随应用提供的模型和运行库。", true);
+    modelNote->setWordWrap(true);
+    live->body->addWidget(modelNote);
     connect(choose,&QPushButton::clicked,this,[this,path] {
         const auto file = QFileDialog::getOpenFileName(this,"选择 YOLOv8-pose ONNX",{},"ONNX 模型 (*.onnx)");
         if (!file.isEmpty()) path->setText(file);
@@ -114,9 +115,8 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
     connect(pipeline,&PosePipeline::stateChanged,this,[pipeline,status] { status->setText(pipeline->status()); });
     root->addWidget(live);
     auto mid = new QHBoxLayout;
-    mid->setSpacing(20);
+    mid->setSpacing(14);
     auto params = new CardWidget("检测参数", content);
-    params->setFixedHeight(229);
     params->body->setSpacing(12);
     m_conf = new SliderField("关键点置信度阈值", "confidenceSlider", 50);
     m_smoothing = new SliderField("关键点 EMA 系数（越小越平滑）", "smoothingSlider", 60);
@@ -135,7 +135,7 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
     header->addWidget(title("参与角度计算的关键点"));
     header->addStretch();
     m_count = label("", true);
-    m_count->setStyleSheet("color:#FF8800;font-size:12px;");
+    m_count->setProperty("role", "data");
     header->addWidget(m_count);
     points->body->addLayout(header);
     const QStringList keys = {"左肩", "右肩", "左肘", "右肘", "左腕", "右腕",
@@ -161,7 +161,7 @@ DetectionConfigPage::DetectionConfigPage(AppState *s, SettingsController *c, Pos
     nose->setStyleSheet("padding:4px 9px;font-size:11px;");
     nose->setToolTip("保存后下发；躯干倾角由肩髋中点计算，不依赖鼻关键点");
     points->body->addWidget(nose, 0, Qt::AlignLeft);
-    mid->addWidget(points, 1, Qt::AlignTop);
+    mid->addWidget(points, 1);
     root->addLayout(mid);
     auto actions = new QHBoxLayout;
     m_status = label("保存后更新姿态服务配置；模型是否加载成功以上方状态为准。", true);

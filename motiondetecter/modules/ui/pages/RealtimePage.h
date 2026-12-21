@@ -51,7 +51,6 @@ class RealtimePage : public QWidget {
     QString m_videoPath;
     bool m_openingVideoFile = false;
     QImage m_pairing;
-    QWidget *m_hintCard;
     qint64 m_frameId = -1, m_frameTime = -1;
     void toggleCamera();
     void applyCaptureSettings();

@@ -2,7 +2,6 @@
 #include "modules/ui/ExerciseDisplay.h"
 #include "modules/ui/theme/Theme.h"
 #include "modules/ui/widgets/Controls.h"
-#include <QResizeEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QDir>
@@ -14,60 +13,64 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
     setObjectName("page");
     m_player = new RecordingPlayer(this);
     auto root = new QHBoxLayout(this);
-    root->setContentsMargins(24, 24, 24, 24);
-    root->setSpacing(20);
+    root->setContentsMargins(20, 18, 20, 18);
+    root->setSpacing(14);
     auto left = new QVBoxLayout;
     left->setSpacing(14);
+    auto preview = new CardWidget({}, this, 10);
+    preview->setProperty("surface", "video");
+    preview->body->setSpacing(8);
     video = new VideoView(true);
     video->setObjectName("playbackVideo");
-    left->addWidget(video, 5);
+    preview->body->addWidget(video, 1);
     auto controls = new QHBoxLayout;
     controls->setSpacing(12);
     m_play = button("", "playPause");
     m_play->setIcon(icon("play", Qt::white));
-    m_play->setFixedSize(24, 34);
-    m_play->setStyleSheet("background:transparent;padding:0;border:0;");
+    m_play->setFixedSize(36, 32);
+    m_play->setStyleSheet("padding:0;");
     m_play->setAccessibleName("播放或暂停时间轴");
     m_progress = new FlatSlider;
     m_progress->setObjectName("playbackPosition");
     m_progress->setAccessibleName("播放进度");
     m_time = label("", true);
-    m_time->setStyleSheet("font-family:'Menlo';font-size:10px;color:#A1A1AA;");
+    m_time->setStyleSheet("font-family:'Menlo';font-size:11px;");
     auto speed = new QComboBox;
-    speed->setFixedHeight(30);
     speed->setObjectName("playbackRate");
     for (double r : {.5, 1., 1.5, 2.})
         speed->addItem(QString::number(r, 'f', 1) + "x", r);
     speed->setCurrentIndex(1);
-    speed->setFixedWidth(68);
+    speed->setFixedWidth(73);
+    speed->setAccessibleName("播放倍速");
     controls->addWidget(m_play);
     controls->addWidget(m_progress, 1);
     controls->addWidget(m_time);
     controls->addWidget(speed);
-    left->addLayout(controls);
+    preview->body->addLayout(controls);
+    left->addWidget(preview, 3);
     auto curve = new CardWidget({}, this, 16);
     m_curve = curve;
     auto header = new QHBoxLayout;
     header->addWidget(title("关节角度 · 时间曲线"));
     header->addStretch();
-    auto legend = m_legend =
-        label("<font color='#00E5FF'>●</font> 左膝　<font color='#77777D'>●</font> 右膝", true);
+    auto legend = m_legend = label({}, true);
     header->addWidget(legend);
     curve->body->addLayout(header);
     chart = new ChartView;
     chart->setObjectName("playbackChart");
     curve->body->addWidget(chart, 1);
-    left->addWidget(curve, 3);
-    root->addLayout(left, 1);
+    left->addWidget(curve, 2);
+    root->addLayout(left, 3);
     auto sessions = new CardWidget({}, this, 16);
-    sessions->setFixedWidth(360);
+    sessions->setMinimumWidth(230);
+    sessions->setMaximumWidth(320);
     auto h = new QHBoxLayout;
     h->addWidget(title("录像会话"));
     h->addStretch();
     m_count = label("", true);
     h->addWidget(m_count);
     sessions->body->addLayout(h);
-    auto open = button("打开本地视频或录像", "openCameraRecording");
+    auto open = button("打开本地视频或录像", "openCameraRecording", "primary");
     sessions->body->addWidget(open);
     connect(open, &QPushButton::clicked, this, [this] {
         auto path = QFileDialog::getOpenFileName(this, "打开本地视频或录像", m_state->config.storagePath,
@@ -76,6 +79,7 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
     });
     auto scroll = new QScrollArea;
     scroll->setWidgetResizable(true);
+    scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     auto list = new QWidget;
     m_list = new QVBoxLayout(list);
     m_list->setContentsMargins(0, 0, 0, 0);
@@ -85,9 +89,8 @@ PlaybackPage::PlaybackPage(AppState *s, SessionController *c, QWidget *p)
     auto note = label("选择已归档会话后，可查看视频、姿态骨架和角度曲线。", true);
     note->setWordWrap(true);
     m_note = note;
-    note->setStyleSheet("font-size:11px;color:#A1A1AA;");
     sessions->body->addWidget(note);
-    root->addWidget(sessions);
+    root->addWidget(sessions, 1);
     video->setOverlay(true, false);
     auto toggle = [this, c] { if (m_real) m_player->toggle(); else c->togglePlayback(); };
     connect(m_play, &QPushButton::clicked, this, toggle);
@@ -232,10 +235,6 @@ void PlaybackPage::returnToSamples() {
     m_play->setAccessibleName("播放或暂停角度时间轴");
     m_progress->setAccessibleName("角度时间轴进度");
 }
-void PlaybackPage::resizeEvent(QResizeEvent *event) {
-    QWidget::resizeEvent(event);
-    video->setMaximumHeight(qMax(260, qRound((width() - 428) * 461. / 787.)));
-}
 void PlaybackPage::rebuild() {
     while (auto i = m_list->takeAt(0)) {
         if (i->widget())
@@ -252,9 +251,14 @@ void PlaybackPage::rebuild() {
         v->setContentsMargins(12, 8, 12, 8);
         v->setSpacing(4);
         auto name = label(s.name);
+        name->setTextFormat(Qt::PlainText);
+        name->setWordWrap(true);
+        name->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        b->setAccessibleName(s.name);
         auto detail =
             label(s.date + " · " + core::formatDuration(s.durationMs) + " · " + s.status, true);
-        detail->setStyleSheet("font-size:10px;color:#A1A1AA;");
+        detail->setWordWrap(true);
+        detail->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         name->setAttribute(Qt::WA_TransparentForMouseEvents);
         detail->setAttribute(Qt::WA_TransparentForMouseEvents);
         v->addWidget(name);
@@ -277,8 +281,9 @@ void PlaybackPage::refresh() {
     const auto exercise = s ? s->exercise : motion::Exercise::Squat;
     chart->setFirstChannel(primaryExerciseAngle(exercise));
     chart->setSecondChannel(secondaryExerciseAngle(exercise));
-    m_legend->setText(QString("<font color='#00E5FF'>●</font> %1　<font color='#77777D'>●</font> %2")
-                          .arg(primaryExerciseLabel(exercise), secondaryExerciseLabel(exercise)));
+    m_legend->setText(QString("<font color='%1'>●</font> %2　<font color='%3'>●</font> %4")
+                          .arg(Cyan.name(), primaryExerciseLabel(exercise), SecondarySeries.name(),
+                               secondaryExerciseLabel(exercise)));
     if (s && s->archived && s->loaded) {
         chart->setSamples(s->samples, s->observedSamples);
         m_curve->show();

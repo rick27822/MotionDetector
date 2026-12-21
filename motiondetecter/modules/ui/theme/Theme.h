@@ -3,7 +3,7 @@
 #include <QIcon>
 class QApplication;
 namespace ui {
-inline const QColor Orange{"#FF8800"}, Cyan{"#00E5FF"}, Muted{"#A1A1AA"};
+inline const QColor Orange{"#FFAB61"}, Cyan{"#60D7E3"}, Muted{"#A7AFBA"}, SecondarySeries{"#A9A9CD"};
 void initializeResources();
 void applyTheme(QApplication &app);
 QIcon icon(const QString &name, QColor color = Muted);

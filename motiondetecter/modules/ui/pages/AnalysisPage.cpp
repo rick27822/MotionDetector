@@ -1,10 +1,12 @@
 #include "AnalysisPage.h"
 #include "modules/ui/ExerciseDisplay.h"
+#include "modules/ui/theme/Theme.h"
 #include "modules/ui/adapters/OfflineAnalysisAdapter.h"
 #include "modules/ai/AiSuggestionService.h"
 #include <QDir>
 #include <QFileDialog>
 #include <QProgressBar>
+#include <QScrollArea>
 #include <QSignalBlocker>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -17,22 +19,33 @@ namespace ui {
 AnalysisPage::AnalysisPage(AppState *s, SessionController *c, QWidget *p)
     : QWidget(p), m_state(s), m_controller(c) {
     setObjectName("page");
-    auto root = new QVBoxLayout(this);
-    root->setContentsMargins(24, 24, 24, 24);
-    root->setSpacing(20);
+    auto outer = new QVBoxLayout(this);
+    outer->setContentsMargins(0, 0, 0, 0);
+    outer->setSpacing(0);
+    auto scroll = new QScrollArea;
+    scroll->setObjectName("analysisScroll");
+    scroll->setWidgetResizable(true);
+    auto content = new QWidget;
+    auto root = new QVBoxLayout(content);
+    root->setContentsMargins(20, 18, 20, 18);
+    root->setSpacing(14);
+    scroll->setWidget(content);
+    outer->addWidget(scroll);
+
+    auto sessionCard = new CardWidget({}, content, 12);
     auto selection=new QHBoxLayout;
+    selection->addWidget(title("训练会话"));
     m_sessionChoice=new QComboBox;
     m_sessionChoice->setObjectName("analysisSession");
+    m_sessionChoice->setAccessibleName("训练会话");
+    m_sessionChoice->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    m_sessionChoice->setMinimumContentsLength(12);
     m_sessionChoice->setPlaceholderText("暂无已归档会话");
     auto import=button("导入角度文件", "importAnalysisAngles");
     selection->addWidget(m_sessionChoice,1);
     selection->addWidget(import);
-    m_scoreSettings=button("计算 / 调整评分", "configureActionScoring", "primary");
-    selection->addWidget(m_scoreSettings);
-    connect(m_scoreSettings,&QPushButton::clicked,this,&AnalysisPage::configureScoring);
-    m_aiButton = button("生成 AI 建议", "generateAiAdvice", "primary");
-    selection->addWidget(m_aiButton);
-    root->addLayout(selection);
+    sessionCard->body->addLayout(selection);
+    root->addWidget(sessionCard);
     connect(m_sessionChoice,&QComboBox::currentIndexChanged,this,[this] {
         m_controller->select(m_sessionChoice->currentData().toString());
     });
@@ -42,131 +55,151 @@ AnalysisPage::AnalysisPage(AppState *s, SessionController *c, QWidget *p)
         if (!path.isEmpty()) m_controller->importAngles(path);
     });
     auto metrics = new QHBoxLayout;
-    metrics->setSpacing(16);
+    metrics->setSpacing(12);
     QStringList names = {"最大左膝角度", "左膝 ROM", "峰值角速度", "双膝ROM对称性"};
     for (int i = 0; i < 4; i++) {
-        auto card = new CardWidget({}, this, 16);
-        card->setFixedHeight(104);
-        card->body->setSpacing(5);
+        auto card = new CardWidget({}, content, 12);
+        card->body->setSpacing(4);
         auto metricName = label(names[i], true);
+        metricName->setWordWrap(true);
         m_metricNames.append(metricName);
         card->body->addWidget(metricName);
         auto value = label("—");
         value->setObjectName(QString("analysisMetric%1").arg(i));
         value->setProperty("role", "metric");
         if (i == 3)
-            value->setStyleSheet("color:#00E5FF;font-size:27px;font-weight:600;");
+            value->setStyleSheet(QString("color:%1;").arg(Cyan.name()));
         m_metrics.append(value);
         card->body->addWidget(value);
         auto delta = label("", true);
         m_metricNotes.append(delta);
-        delta->setStyleSheet("font-size:10px;color:#00D776;");
+        delta->setWordWrap(true);
         card->body->addWidget(delta);
         metrics->addWidget(card, 1);
     }
     root->addLayout(metrics);
     auto columns = new QHBoxLayout;
-    columns->setSpacing(20);
-    auto main = new CardWidget({}, this, 18);
-    auto h = new QHBoxLayout;
+    columns->setSpacing(14);
+    auto left = new QVBoxLayout;
+    left->setSpacing(14);
+    auto main = new CardWidget({}, content, 14);
     m_heading = title("角度 · 时间曲线");
-    h->addWidget(m_heading);
-    h->addStretch();
-    auto legend = m_legend =
-        label("<font color='#00E5FF'>●</font> 左膝　<font color='#FF8800'>●</font> 躯干倾角", true);
-    legend->setStyleSheet("font-size:10px;");
-    h->addWidget(legend);
-    main->body->addLayout(h);
+    m_heading->setWordWrap(true);
+    m_legend = label({}, true);
+    m_legend->setWordWrap(true);
+    main->body->setSpacing(6);
+    main->body->addWidget(m_heading);
+    main->body->addWidget(m_legend);
     m_chart = new ChartView;
     m_chart->setObjectName("analysisChart");
+    m_chart->setMinimumHeight(210);
     m_chart->setSecondChannel(core::JointAngle::Trunk);
     m_chart->setPosition(9100);
     main->body->addWidget(m_chart, 1);
-    auto cycleHeading=label("逐次动作评分 · 双击定位录像",true);
-    main->body->addWidget(cycleHeading);
+    left->addWidget(main, 2);
+
+    auto cycles = new CardWidget({}, content, 14);
+    auto cycleHeader = new QHBoxLayout;
+    cycleHeader->addWidget(title("逐次动作评分"), 1);
+    m_scoreSettings=button("计算 / 调整评分", "configureActionScoring");
+    cycleHeader->addWidget(m_scoreSettings);
+    cycles->body->addLayout(cycleHeader);
+    cycles->body->addWidget(label("双击评分行可定位录像。", true));
+    connect(m_scoreSettings,&QPushButton::clicked,this,&AnalysisPage::configureScoring);
     m_cycleScores=new QTableWidget(0,8);
     m_cycleScores->setObjectName("cycleScores");
     m_cycleScores->setHorizontalHeaderLabels({"次数","视频区间(s)","幅度","一致性","躯干","总分","等级","说明"});
     m_cycleScores->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    m_cycleScores->setStyleSheet("QTableWidget{background:#111114;color:#D4D4D8;gridline-color:#303034;font-size:11px;selection-background-color:#342411;}"
-        "QHeaderView::section{background:#1C1C21;color:#A1A1AA;border:0;border-right:1px solid #303034;padding:5px;}"
-        "QTableCornerButton::section{background:#1C1C21;border:0;}");
+    m_cycleScores->setAlternatingRowColors(true);
+    m_cycleScores->setShowGrid(false);
+    m_cycleScores->setWordWrap(false);
     m_cycleScores->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_cycleScores->verticalHeader()->hide();
+    m_cycleScores->verticalHeader()->setDefaultSectionSize(28);
     m_cycleScores->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_cycleScores->horizontalHeader()->setStretchLastSection(true);
-    m_cycleScores->setMaximumHeight(170);m_cycleScores->setMinimumHeight(85);
-    main->body->addWidget(m_cycleScores);
+    m_cycleScores->horizontalHeader()->setSectionResizeMode(7, QHeaderView::Stretch);
+    m_cycleScores->horizontalHeader()->setMinimumSectionSize(36);
+    m_cycleScores->setMinimumHeight(115);
+    cycles->body->addWidget(m_cycleScores, 1);
     connect(m_cycleScores,&QTableWidget::cellDoubleClicked,this,[this](int row,int) {
         const auto item=m_cycleScores->item(row,0);
         if(item)emit reviewCycleRequested(item->data(Qt::UserRole).toLongLong());
     });
     m_status = label("", true);
     m_status->setWordWrap(true);
-    m_status->setStyleSheet("font-size:11px;color:#A1A1AA;");
-    main->body->addWidget(m_status);
-    columns->addWidget(main, 1);
+    cycles->body->addWidget(m_status);
+    left->addWidget(cycles, 1);
+
+    auto history = new CardWidget("最近会话", content, 14);
+    auto historyRows = new QWidget;
+    m_history = new QVBoxLayout(historyRows);
+    m_history->setContentsMargins(0, 0, 0, 0);
+    m_history->setSpacing(8);
+    history->body->addWidget(historyRows);
+    left->addWidget(history);
+    columns->addLayout(left, 1);
+
     auto right = new QVBoxLayout;
     right->setContentsMargins(0, 0, 0, 0);
-    right->setSpacing(12);
-    auto score = new CardWidget({}, this, 18);
-    score->setFixedHeight(270);
-    auto st = title("动作质量评分");
-    st->setAlignment(Qt::AlignCenter);
-    score->body->addWidget(st);
+    right->setSpacing(14);
+    auto score = new CardWidget("动作质量评分", content, 14);
+    score->body->setSpacing(6);
     m_ring = new ScoreRing;
     m_ring->setObjectName("actionScoreRing");
-    m_ring->setMinimumHeight(110);
-    score->body->addWidget(m_ring, 1);
+    m_ring->setFixedHeight(112);
+    score->body->addWidget(m_ring);
     auto desc = m_scoreNote = label("评分规则尚未启用", true);
     desc->setObjectName("analysisScoreNote");
-    desc->setStyleSheet("font-size:10px;color:#A1A1AA;");
     desc->setAlignment(Qt::AlignCenter);
     desc->setWordWrap(true);
     score->body->addWidget(desc);
     right->addWidget(score);
-    auto aiCard = new CardWidget("AI 动作建议");
-    aiCard->setMinimumHeight(245);
+    auto aiCard = new CardWidget({}, content, 14);
     aiCard->body->setSpacing(8);
+    auto aiHeader = new QHBoxLayout;
+    aiHeader->addWidget(title("AI 动作建议"), 1);
+    m_aiButton = button("生成 AI 建议", "generateAiAdvice", "primary");
+    aiHeader->addWidget(m_aiButton);
+    aiCard->body->addLayout(aiHeader);
     m_aiAdvice = new QTextBrowser;
     m_aiAdvice->setObjectName("aiActionAdvice");
     m_aiAdvice->setReadOnly(true);
     m_aiAdvice->setOpenExternalLinks(false);
     m_aiAdvice->setMarkdown("配置 API Key 后，可根据当前会话的动作指标生成训练建议。");
-    m_aiAdvice->setStyleSheet("QTextBrowser{background:#111114;border:0;color:#D4D4D8;font-size:11px;}");
+    m_aiAdvice->setMinimumHeight(216);
+    m_aiAdvice->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    m_aiAdvice->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    m_aiAdvice->document()->setDefaultStyleSheet("p, li { line-height: 145%; }");
     aiCard->body->addWidget(m_aiAdvice, 1);
-    right->addWidget(aiCard);
-    auto history = new CardWidget({}, this, 18);
-    history->body->addWidget(title("最近会话"));
-    history->body->setSpacing(8);
-    auto historyRows=new QWidget;
-    m_history=new QVBoxLayout(historyRows);
-    m_history->setContentsMargins(0,0,0,0);
-    history->body->addWidget(historyRows);
-    auto note = label("按当前会话序列计算；来源标记随会话保存。", true);
-    note->setWordWrap(true);
-    note->setStyleSheet("font-size:10px;color:#71717A;");
-    history->body->addWidget(note);
-    history->body->addStretch();
-    right->addWidget(history, 1);
+    right->addWidget(aiCard, 1);
+    auto exports = new CardWidget({}, this, 10);
     auto actions = new QHBoxLayout;
     actions->setSpacing(10);
-    m_report = button("导出报告", "exportReport", "primary");
+    actions->addWidget(title("导出当前会话"));
+    actions->addStretch();
+    m_report = button("导出报告", "exportReport");
     m_csv = button("导出角度 CSV", "exportCsv");
     actions->addWidget(m_report);
     actions->addWidget(m_csv);
-    right->addLayout(actions);
     m_scoreCsv=button("导出逐次评分 CSV", "exportScoresCsv");
-    right->addWidget(m_scoreCsv);
+    actions->addWidget(m_scoreCsv);
+    exports->body->addLayout(actions);
+    auto exportFooter = new QVBoxLayout;
+    exportFooter->setContentsMargins(20, 0, 20, 12);
+    exportFooter->addWidget(exports);
+    outer->addLayout(exportFooter);
     connect(m_scoreCsv,&QPushButton::clicked,this,[this] {
         const auto s=m_controller->current();if(!s)return;
         const auto path=QFileDialog::getSaveFileName(this,"导出逐次评分",QDir(m_state->config.storagePath).filePath("motionDetecter-scores-"+s->id+".csv"),"CSV 文件 (*.csv)");
         if(!path.isEmpty())m_controller->exportScores(path);
     });
     auto rightWidget = new QWidget;
-    rightWidget->setFixedWidth(300);
+    rightWidget->setMinimumWidth(270);
+    rightWidget->setMaximumWidth(344);
+    rightWidget->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     rightWidget->setLayout(right);
-    columns->addWidget(rightWidget);
+    columns->setStretch(0, 2);
+    columns->addWidget(rightWidget, 1);
     root->addLayout(columns, 1);
     connect(m_csv, &QPushButton::clicked, this, [this] { exportFile(true); });
     connect(m_report, &QPushButton::clicked, this, [this] { exportFile(false); });
@@ -189,13 +222,10 @@ AnalysisPage::AnalysisPage(AppState *s, SessionController *c, QWidget *p)
     connect(m_aiService, &ai::AiSuggestionService::suggestionsReady, this, [this](const QString &text) {
         m_aiAdvice->setMarkdown(text);
         m_aiAdvice->setToolTip("建议由配置的 AI 接口生成，结合当前会话指标。请结合实际动作判断。");
-        m_status->setText("AI 建议已生成；请结合实际训练情况判断。\n" + m_status->text());
     });
     connect(m_aiService, &ai::AiSuggestionService::requestFailed, this, [this](const QString &message) {
         m_aiAdvice->setMarkdown("**生成失败**\n\n" + message);
         m_aiAdvice->setToolTip(message);
-        m_status->setText(message);
-        m_status->setStyleSheet("color:#FF6B80;font-size:11px;");
     });
     connect(s, &AppState::sessionChanged, this, &AnalysisPage::refresh);
     connect(s, &AppState::sessionsChanged, this, &AnalysisPage::refresh);
@@ -219,9 +249,9 @@ void AnalysisPage::refresh() {
     m_metricNames[3]->setText(lunge ? "完成次数" : pushUp ? "双肘 ROM 对称性" : "双膝 ROM 对称性");
     m_chart->setFirstChannel(primaryExerciseAngle(exercise));
     m_chart->setSecondChannel(pushUp || lunge ? secondaryExerciseAngle(exercise) : core::JointAngle::Trunk);
-    m_legend->setText(pushUp || lunge ? QString("<font color='#00E5FF'>●</font> %1　<font color='#77777D'>●</font> %2")
-                                           .arg(primaryLabel, secondaryExerciseLabel(exercise))
-                                     : "<font color='#00E5FF'>●</font> 左膝　<font color='#FF8800'>●</font> 躯干倾角");
+    m_legend->setText(QString("<font color='%1'>●</font> %2　<font color='%3'>●</font> %4")
+                         .arg(Cyan.name(), primaryLabel, (pushUp || lunge ? SecondarySeries : Orange).name(),
+                              pushUp || lunge ? secondaryExerciseLabel(exercise) : QString("躯干倾角")));
     m_cycleScores->horizontalHeaderItem(2)->setText(lunge ? "前膝幅度" : "幅度");
     m_cycleScores->setColumnHidden(3, lunge);
     m_cycleScores->horizontalHeaderItem(4)->setText(pushUp ? "身体对齐" : "躯干");
@@ -241,7 +271,7 @@ void AnalysisPage::refresh() {
     auto numeric=[](const QJsonValue &v) {return v.isDouble()?QString::number(v.toDouble(),'f',1):QString("—");};
     const auto scoring=a.scoring;
     QStringList reasons;for(const auto &r:scoring["reasons"].toArray())reasons<<motion::actionScoringReason(r.toString());
-    if(scoring.isEmpty())m_scoreNote->setText("尚未计算 · 点击上方“计算 / 调整评分”\n完整动作次数："+(a.valid?QString::number(a.repetitions):"—"));
+    if(scoring.isEmpty())m_scoreNote->setText("尚未计算评分\n完整动作次数："+(a.valid?QString::number(a.repetitions):"—"));
     else m_scoreNote->setText(QString("动作质量 %1 /100\n完整周期 %2 · 可评 %3 · 未评 %4\n")
         .arg(numeric(scoring["total"])).arg(scoring["completeCycles"].toInt()).arg(scoring["scoredCycles"].toInt()).arg(scoring["unscoredCycles"].toInt())
         + (lunge ? QString("前膝幅度 %1 · 躯干控制 %2\n").arg(numeric(scoring["romScore"]),numeric(scoring["trunkScore"]))
@@ -278,6 +308,8 @@ void AnalysisPage::refresh() {
         m_sessionChoice->setCurrentIndex(m_sessionChoice->findData(m_state->sessionId));
     }
     while (auto item=m_history->takeAt(0)) { delete item->widget(); delete item; }
+    if (m_state->sessions.isEmpty())
+        m_history->addWidget(label("暂无会话", true));
     for (const auto &session:m_state->sessions.mid(0,3)) {
         auto provider=OfflineAnalysisAdapter(session.exercise);
         const auto metrics=provider.analyze(session.samples);
@@ -287,6 +319,7 @@ void AnalysisPage::refresh() {
         auto entry=label(session.name+" · "+(session.loaded ? session.sourceLabel() : "待加载")+"\n"+
                          (valid ? "最大" + primaryExerciseLabel(session.exercise) + "角 " + QString::number(maximum,'f',1)+"°" : "不可用"),true);
         entry->setWordWrap(true);
+        entry->setTextFormat(Qt::PlainText);
         m_history->addWidget(entry);
     }
     m_csv->setEnabled(s != nullptr);

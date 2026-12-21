@@ -112,10 +112,10 @@ QPointF VideoView::mapPoint(const QPointF &n) const {
 void VideoView::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    p.fillRect(rect(), QColor("#101011"));
     QPainterPath clip;
-    clip.addRoundedRect(rect(), m_playback ? 14 : 0, m_playback ? 14 : 0);
+    clip.addRoundedRect(rect(), 8, 8);
     p.setClipPath(clip);
+    p.fillRect(rect(), QColor("#0D1014"));
     QRectF r;
     if (m_cameraMode) {
         if (m_cameraImage.isNull()) {

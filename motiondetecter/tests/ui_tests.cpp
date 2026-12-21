@@ -20,12 +20,16 @@
 #include <QFileDialog>
 #include <QSignalSpy>
 #include <QTemporaryDir>
+#include <QScopeGuard>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QtTest>
 #include <thread>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QTableWidget>
 #include <QTextEdit>
+#include <QTextBrowser>
 #include <limits>
 using namespace ui;
 class PreviewPaintCounter : public QObject {
@@ -41,12 +45,12 @@ public:
 };
 class UiTests : public QObject {
     Q_OBJECT
-    static void snapshot(MainWindow &w, const QString &name) {
+    static void snapshot(MainWindow &w, const QString &name, QSize size = {1440, 900}) {
         QString dir = qEnvironmentVariable("POSELAB_EVIDENCE_DIR");
         if (dir.isEmpty())
             return;
         QDir().mkpath(dir);
-        w.resize(1440, 900);
+        w.resize(size);
         w.show();
         QApplication::processEvents();
         QImage image(w.centralWidget()->size(), QImage::Format_ARGB32_Premultiplied);
@@ -67,6 +71,11 @@ class UiTests : public QObject {
         const float angles[] = {170, 140, 90, 140, 170};
         for (int i = 0; i < 5; ++i)
             c->onPoseReady(livePose(start + i * 200, angles[i]), token);
+    }
+    static bool isPrimarySeriesPixel(QRgb pixel) {
+        return qAbs(qRed(pixel) - Cyan.red()) < 28 &&
+               qAbs(qGreen(pixel) - Cyan.green()) < 28 &&
+               qAbs(qBlue(pixel) - Cyan.blue()) < 28;
     }
   private slots:
     void lungeCountsWithSelectedFrontLeg_data() {
@@ -937,8 +946,7 @@ class UiTests : public QObject {
         const auto picture=chart.grab().toImage().convertToFormat(QImage::Format_RGB32);
         int cyanPixels=0;
         for(int y=0;y<picture.height();++y) for(int x=0;x<picture.width();++x) {
-            const auto color=picture.pixelColor(x,y);
-            if(color.red()<80 && color.green()>140 && color.blue()>150) ++cyanPixels;
+            if (isPrimarySeriesPixel(picture.pixel(x, y))) ++cyanPixels;
         }
         QVERIFY2(cyanPixels>3,"A single measured angle must render as a visible point");
     }
@@ -952,10 +960,9 @@ class UiTests : public QObject {
         }
         auto connected=[&] {
             const auto picture=chart.grab().toImage();
-            for(int y=114;y<=117;++y) for(int x=261;x<=264;++x) {
-                const auto c=picture.pixelColor(x,y);
-                if(c.red()<80 && c.green()>140 && c.blue()>150) return true;
-            }
+            const int midpoint = picture.width() / 2;
+            for (int y = 0; y < picture.height(); ++y)
+                if (isPrimarySeriesPixel(picture.pixel(midpoint, y))) return true;
             return false;
         };
         chart.setSamples(samples,{false,true,false,true,false});
@@ -1292,6 +1299,72 @@ class UiTests : public QObject {
         QVERIFY(changeBottom.y() < displayed->geometry().top());
         snapshot(window, "settings-storage-directory");
     }
+    void workbenchRemainsUsableAtSupportedWindowSizes() {
+        const auto testMode = qgetenv("MOTIONDETECTER_TEST_MODE");
+        qunsetenv("MOTIONDETECTER_TEST_MODE");
+        const auto restoreMode = qScopeGuard([testMode] {
+            if (!testMode.isNull()) qputenv("MOTIONDETECTER_TEST_MODE", testMode);
+        });
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        MainWindow window(dir.path());
+        window.show();
+        const auto boundsIn = [](QWidget *widget, QWidget *parent) {
+            return QRect(widget->mapTo(parent, QPoint()), widget->size());
+        };
+        for (const QSize size : {window.minimumSize(), QSize(1440, 900)}) {
+            window.resize(size);
+            for (int pageIndex = 0; pageIndex < 6; ++pageIndex) {
+                window.navigate(static_cast<PageId>(pageIndex));
+                QApplication::processEvents();
+                auto page = window.pages()->currentWidget();
+                QCOMPARE(window.size(), size);
+
+                if (pageIndex == int(PageId::Realtime)) {
+                    auto preview = page->findChild<VideoView *>("realtimeVideo");
+                    auto capture = page->findChild<QPushButton *>("toggleDetection");
+                    auto exercise = page->findChild<QComboBox *>("liveExercise");
+                    auto repetitions = page->findChild<QLabel *>("realtimeRepCount");
+                    auto hint = page->findChild<QLabel *>("realtimeHintText");
+                    QVERIFY(page->rect().contains(boundsIn(capture, page)));
+                    QVERIFY(boundsIn(preview, page).bottom() < boundsIn(capture, page).top());
+                    QVERIFY(boundsIn(exercise, page).left() > boundsIn(preview, page).right());
+                    QVERIFY(boundsIn(repetitions, page).top() < boundsIn(hint, page).top());
+                } else if (pageIndex == int(PageId::Playback)) {
+                    auto preview = page->findChild<VideoView *>("playbackVideo");
+                    auto timeline = page->findChild<QSlider *>("playbackPosition");
+                    auto chart = page->findChild<ChartView *>("playbackChart");
+                    QVERIFY(page->rect().contains(boundsIn(chart, page)));
+                    QVERIFY(boundsIn(preview, page).bottom() < boundsIn(timeline, page).top());
+                    QVERIFY(boundsIn(timeline, page).bottom() < boundsIn(chart, page).top());
+                } else if (pageIndex == int(PageId::Analysis)) {
+                    auto scroll = page->findChild<QScrollArea *>("analysisScroll");
+                    auto advice = page->findChild<QTextBrowser *>("aiActionAdvice");
+                    auto generate = page->findChild<QPushButton *>("generateAiAdvice");
+                    auto table = page->findChild<QTableWidget *>("cycleScores");
+                    auto exportScores = page->findChild<QPushButton *>("exportScoresCsv");
+                    QCOMPARE(scroll->horizontalScrollBar()->maximum(), 0);
+                    QCOMPARE(generate->parentWidget(), advice->parentWidget());
+                    QCOMPARE(table->horizontalScrollBar()->maximum(), 0);
+                    const QString adviceText = "### 动作幅度\n\n" + QString("控制下放速度，保持身体稳定。\n\n").repeated(22)
+                                               + QString(340, QChar('a')) + "\n\n训练建议结束";
+                    advice->setMarkdown(adviceText);
+                    QApplication::processEvents();
+                    QVERIFY(advice->verticalScrollBar()->maximum() > 0);
+                    QCOMPARE(advice->horizontalScrollBar()->maximum(), 0);
+                    advice->moveCursor(QTextCursor::End);
+                    QVERIFY(advice->viewport()->rect().contains(advice->cursorRect()));
+                    advice->moveCursor(QTextCursor::Start);
+                    QVERIFY(page->rect().contains(boundsIn(exportScores, page)));
+                    const auto exportPosition = boundsIn(exportScores, page);
+                    scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
+                    QCOMPARE(boundsIn(exportScores, page), exportPosition);
+                    scroll->verticalScrollBar()->setValue(0);
+                }
+                snapshot(window, QString("workbench-%1-page-%2").arg(size.width()).arg(pageIndex + 1), size);
+            }
+        }
+    }
     void corruptConfigDoesNotGetOverwrittenOnStartup() {
         QTemporaryDir dir;
         QFile file(dir.filePath("ui-config.json"));
@@ -1465,7 +1538,8 @@ class UiTests : public QObject {
         for (int i = 0; i < 6; i++) {
             w.navigate(static_cast<PageId>(i));
             QApplication::processEvents();
-            QVERIFY(w.pages()->currentWidget()->width() <= 875);
+            QCOMPARE(w.size(), QSize(1100, 740));
+            QVERIFY(w.pages()->contentsRect().contains(w.pages()->currentWidget()->geometry()));
         }
     }
     void videoMirrorUsesSameImageTransform() {

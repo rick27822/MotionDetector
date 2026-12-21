@@ -2,6 +2,7 @@
 #include <QAbstractTextDocumentLayout>
 #include <QDir>
 #include <QFileDialog>
+#include <QFormLayout>
 #include <QSaveFile>
 #include <QScrollArea>
 #include <QTemporaryFile>
@@ -17,35 +18,25 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     scroll->setWidgetResizable(true);
     auto content = new QWidget;
     auto root = new QVBoxLayout(content);
-    root->setContentsMargins(24, 24, 24, 24);
-    root->setSpacing(16);
+    root->setContentsMargins(20, 18, 20, 18);
+    root->setSpacing(14);
     auto columns = new QHBoxLayout;
-    columns->setSpacing(20);
+    columns->setSpacing(14);
     auto left = new QVBoxLayout;
-    left->setSpacing(20);
+    left->setSpacing(14);
     auto right = new QVBoxLayout;
     right->setContentsMargins(0, 0, 0, 0);
-    right->setSpacing(20);
+    right->setSpacing(14);
     auto general = new CardWidget("通用");
-    general->setFixedHeight(145);
     general->body->setSpacing(4);
-    auto lang = button("简体中文");
-    lang->setEnabled(false);
-    lang->setToolTip("阶段一提供简体中文界面");
-    auto theme = button("深色（专业）");
-    theme->setEnabled(false);
-    general->body->addWidget(row("界面语言", lang));
-    general->body->addWidget(row("界面主题", theme));
-    left->addWidget(general);
+    general->body->addWidget(row("界面语言", label("简体中文", true)));
+    general->body->addWidget(row("界面主题", label("深色", true)));
     auto camera = new CardWidget("摄像头与推流");
-    camera->setFixedHeight(246);
     camera->body->setSpacing(4);
     m_resolution = new QComboBox;
-    m_resolution->setFixedHeight(28);
     m_resolution->setObjectName("captureResolution");
     m_resolution->addItems({"1920 × 1080", "1280 × 720", "640 × 480"});
     m_fps = new QComboBox;
-    m_fps->setFixedHeight(28);
     m_fps->setObjectName("captureFps");
     for (int v : {15, 25, 30, 60})
         m_fps->addItem(QString::number(v) + " fps", v);
@@ -58,32 +49,35 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     m_mirror->setObjectName("mirrorVideo");
     camera->body->addWidget(row("目标分辨率", m_resolution));
     camera->body->addWidget(row("目标帧率", m_fps));
-    camera->body->addWidget(label("预览中应用；录像期间的更改在片段结束后应用。", true));
     camera->body->addWidget(row("下次网络连接协议", m_protocol));
     camera->body->addWidget(row("弱网时自动降低分辨率", degrade));
     camera->body->addWidget(row("镜像预览画面", m_mirror));
+    auto captureNote = label("预览中应用；录像期间的更改在片段结束后应用。", true);
+    captureNote->setWordWrap(true);
+    camera->body->addWidget(captureNote);
     left->addWidget(camera);
-    left->addStretch();
-    columns->addLayout(left, 1);
     auto inference = new CardWidget("模型与推理");
-    inference->setFixedHeight(147);
     inference->body->setSpacing(4);
     auto backend = label(s->poseStatus);
     backend->setWordWrap(true);
     backend->setObjectName("settingsPoseBackend");
     connect(s,&AppState::poseChanged,backend,[s,backend] { backend->setText(s->poseStatus); });
-    backend->setStyleSheet("font-size:11px;color:#00E5FF;");
+    backend->setProperty("role", "data");
     m_threads = new QSpinBox;
-    m_threads->setFixedHeight(28);
     m_threads->setObjectName("inferenceThreads");
     m_threads->setRange(1, 16);
     m_threads->setFixedWidth(72);
     inference->body->addWidget(row("推理设备", backend));
     inference->body->addWidget(row("CPU 推理线程数", m_threads));
-    right->addWidget(inference);
+    left->addWidget(inference);
+    left->addWidget(general);
+    left->addStretch();
+    columns->addLayout(left, 1);
     auto ai = new CardWidget("AI 动作建议");
-    ai->setFixedHeight(242);
-    ai->body->setSpacing(5);
+    auto aiForm = new QFormLayout;
+    aiForm->setHorizontalSpacing(12);
+    aiForm->setVerticalSpacing(8);
+    aiForm->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     m_aiBaseUrl = new QLineEdit;
     m_aiBaseUrl->setObjectName("aiBaseUrl");
     m_aiBaseUrl->setPlaceholderText("https://api.openai.com/v1");
@@ -94,12 +88,12 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     m_aiKey->setObjectName("aiApiKey");
     m_aiKey->setEchoMode(QLineEdit::Password);
     m_aiKey->setPlaceholderText("sk-…");
-    ai->body->addWidget(row("接口地址", m_aiBaseUrl));
-    ai->body->addWidget(row("模型名称", m_aiModel));
-    ai->body->addWidget(row("API Key", m_aiKey));
+    aiForm->addRow("接口地址", m_aiBaseUrl);
+    aiForm->addRow("模型名称", m_aiModel);
+    aiForm->addRow("API Key", m_aiKey);
+    ai->body->addLayout(aiForm);
     auto aiNote = label("分析页会把当前会话的动作指标发送到此 OpenAI 兼容接口。Key 保存在本机配置文件中。", true);
     aiNote->setWordWrap(true);
-    aiNote->setStyleSheet("font-size:10px;color:#A1A1AA;");
     ai->body->addWidget(aiNote);
     right->addWidget(ai);
     auto storage = new CardWidget("数据与存储");
@@ -114,7 +108,7 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     m_storagePath->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
     m_storagePath->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     m_storagePath->setAccessibleName("当前录像与导出默认目录");
-    m_storagePath->setStyleSheet("QTextEdit { color:#00E5FF; background:transparent; border:0; }");
+    m_storagePath->setStyleSheet("QTextEdit { color:#60D7E3; background:transparent; border:0; }");
     m_storagePath->document()->setDocumentMargin(0);
     connect(m_storagePath->document()->documentLayout(), &QAbstractTextDocumentLayout::documentSizeChanged,
             m_storagePath, [path = m_storagePath](const QSizeF &size) {
@@ -123,14 +117,10 @@ SettingsPage::SettingsPage(AppState *s, SettingsController *c, QWidget *p)
     storage->body->addWidget(m_storagePath);
     right->addWidget(storage);
     auto about = new CardWidget("关于");
-    about->setFixedHeight(90);
     about->body->addWidget(row("版本", label("0.6.0", true)));
     right->addWidget(about);
     right->addStretch();
-    auto rightWidget = new QWidget;
-    rightWidget->setLayout(right);
-    rightWidget->setFixedWidth(340);
-    columns->addWidget(rightWidget);
+    columns->addLayout(right, 1);
     root->addLayout(columns, 1);
     m_status = label("设置自动保存到本机。", true);
     m_status->setWordWrap(true);

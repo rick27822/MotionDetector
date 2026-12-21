@@ -110,7 +110,7 @@ void FlatSlider::paintEvent(QPaintEvent *) {
     qreal left = 5, right = width() - 5, y = height() / 2.;
     qreal x =
         left + (value() - minimum()) / double(qMax(1, maximum() - minimum())) * (right - left);
-    p.setPen(QPen(QColor("#1C1C1E"), 4, Qt::SolidLine, Qt::RoundCap));
+    p.setPen(QPen(QColor("#353D47"), 4, Qt::SolidLine, Qt::RoundCap));
     p.drawLine(QPointF(left, y), QPointF(right, y));
     p.setPen(QPen(isEnabled() ? Orange : QColor("#626269"), 4, Qt::SolidLine, Qt::RoundCap));
     p.drawLine(QPointF(left, y), QPointF(x, y));
@@ -153,9 +153,9 @@ void ScoreRing::setScore(double s, const QString &g) {
 void ScoreRing::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
-    qreal size = qMin(110, qMin(width() - 12, height() - 12));
+    qreal size = qMin(110, qMin(width() - 18, height() - 18));
     QRectF r((width() - size) / 2., (height() - size) / 2., size, size);
-    p.setPen(QPen(QColor("#252529"), 10, Qt::SolidLine, Qt::RoundCap));
+    p.setPen(QPen(QColor("#323842"), 10, Qt::SolidLine, Qt::RoundCap));
     p.drawArc(r, 210 * 16, -360 * 16);
     if (m_score >= 0) {
         p.setPen(QPen(Orange, 10, Qt::SolidLine, Qt::RoundCap));

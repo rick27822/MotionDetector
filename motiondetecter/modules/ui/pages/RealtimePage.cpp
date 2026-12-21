@@ -13,6 +13,7 @@
 #include <QUrl>
 #include <QNetworkInterface>
 #include <QSignalBlocker>
+#include <QScrollArea>
 namespace ui {
 RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
                            RealtimeController *realtime, QWidget *parent)
@@ -25,29 +26,34 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     }
     setObjectName("page");
     auto root = new QVBoxLayout(this);
-    root->setContentsMargins(0, 0, 0, 0);
-    root->setSpacing(0);
+    root->setContentsMargins(20, 18, 20, 18);
     auto body = new QHBoxLayout;
-    body->setSpacing(0);
+    body->setSpacing(14);
+    auto preview = new CardWidget({}, this, 10);
+    preview->setProperty("surface", "video");
+    preview->body->setSpacing(9);
     video = new VideoView;
     video->setObjectName("realtimeVideo");
     video->setCameraMode(!testMode);
-    body->addWidget(video, 1);
+    preview->body->addWidget(video, 1);
+    body->addWidget(preview, 1);
+    auto panel = new QScrollArea;
+    panel->setWidgetResizable(true);
+    panel->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    panel->setFixedWidth(264);
     auto right = new QWidget;
-    right->setFixedWidth(300);
     auto col = new QVBoxLayout(right);
-    col->setContentsMargins(16, 31, 16, 16);
-    col->setSpacing(14);
+    col->setContentsMargins(0, 0, 0, 0);
+    col->setSpacing(10);
     auto angles = new CardWidget("关节角度实时值", right, 14);
-    angles->setFixedHeight(193);
-    angles->body->setSpacing(6);
+    angles->body->setSpacing(4);
     auto p = VideoView::referencePose();
     for (auto j : {core::JointAngle::LeftHip, core::JointAngle::RightHip, core::JointAngle::Trunk,
                    core::JointAngle::LeftShoulder, core::JointAngle::LeftKnee}) {
         auto v =
             label(QString::number(p.angle(j), 'f', j == core::JointAngle::Trunk ? 1 : 0) + "°");
         v->setStyleSheet(QString("font-family:'Menlo';font-size:12px;color:%1;")
-                             .arg(j == core::JointAngle::LeftKnee ? "#00E5FF" : "white"));
+                             .arg(j == core::JointAngle::LeftKnee ? Cyan.name() : "#F4F6F9"));
         m_angleValues.append({j, v});
         auto r = row(core::angleName(j) + (j == core::JointAngle::LeftKnee ? "（关注）" : ""), v);
         m_angleLabels.append(r->findChild<QLabel *>());
@@ -59,12 +65,9 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     bar->setValue(87);
     bar->setTextVisible(false);
     bar->setFixedHeight(4);
-    bar->setStyleSheet("QProgressBar{background:#1C1C1E;border:0;border-radius:2px;}QProgressBar::"
-                       "chunk{background:#00E5FF;border-radius:2px;}");
+    bar->setProperty("role", "data");
     angles->body->addWidget(bar);
-    col->addWidget(angles);
     auto params = new CardWidget("检测参数", right, 14);
-    params->setFixedHeight(144);
     params->body->setSpacing(5);
     m_confidence = label("");
     params->body->addWidget(row("置信度阈值", m_confidence));
@@ -72,8 +75,6 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     confidenceBar->setRange(0, 100);
     confidenceBar->setTextVisible(false);
     confidenceBar->setFixedHeight(4);
-    confidenceBar->setStyleSheet("QProgressBar{background:#1C1C1E;border:0;border-radius:2px;}"
-                                 "QProgressBar::chunk{background:#FF8800;border-radius:2px;}");
     params->body->addWidget(confidenceBar);
     auto skeleton = new ToggleField("骨架叠加显示", true);
     skeleton->setObjectName("showSkeleton");
@@ -89,49 +90,49 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
         m_state->showAngles = v;
         refresh();
     });
-    col->addWidget(params);
-    auto hint = new CardWidget({}, right, 12);
-    m_hintCard = hint;
-    hint->setMinimumHeight(116);
-    hint->setStyleSheet("QFrame#card{background:#241A06;border-radius:12px;}");
-    hint->body->setSpacing(4);
+    auto hint = new CardWidget("训练动作", right, 14);
+    hint->setProperty("surface", "workout");
+    hint->body->setSpacing(7);
+    m_exercise = new QComboBox;
+    m_exercise->setObjectName("liveExercise");
+    m_exercise->setAccessibleName("训练动作");
+    m_exercise->setToolTip("开始采集前选择训练动作");
+    for (const auto exercise : {motion::Exercise::Squat, motion::Exercise::PushUp,
+                                motion::Exercise::LungeLeft, motion::Exercise::LungeRight})
+        m_exercise->addItem(motion::exerciseName(exercise), motion::exerciseId(exercise));
+    hint->body->addWidget(m_exercise);
+    m_repCount = label("累计次数：—");
+    m_repCount->setObjectName("realtimeRepCount");
+    m_repCount->setProperty("role", "count");
+    hint->body->addWidget(m_repCount);
     auto h = m_hintTitle = label("动作提示");
     h->setObjectName("realtimeHintTitle");
-    h->setStyleSheet("color:#FFCF00;font-size:12px;font-weight:600;");
+    h->setStyleSheet("color:#FFC487;font-weight:600;");
     hint->body->addWidget(h);
     auto text = m_hintText = label("启动摄像头并加载姿态服务后，这里会显示实时动作提示。", true);
     text->setObjectName("realtimeHintText");
     text->setWordWrap(true);
-    text->setStyleSheet("font-size:11px;color:#D4D4D8;");
     hint->body->addWidget(text);
-    m_repCount = label("累计次数：—");
-    m_repCount->setObjectName("realtimeRepCount");
-    hint->body->addWidget(m_repCount);
     auto countRule = m_countRule = label("完整深蹲：左膝≥160° → ≤120° → ≥160°，周期至少0.5秒", true);
     countRule->setWordWrap(true);
     countRule->setObjectName("realtimeCountRule");
-    countRule->setStyleSheet("font-size:10px;color:#A1A1AA;");
     hint->body->addWidget(countRule);
     col->addWidget(hint);
+    col->addWidget(angles);
+    col->addWidget(params);
     col->addStretch();
-    body->addWidget(right);
+    panel->setWidget(right);
+    body->addWidget(panel);
     root->addLayout(body, 1);
-    auto footer = new QWidget;
-    footer->setFixedHeight(57);
-    footer->setObjectName("realtimeFooter");
-    footer->setStyleSheet("QWidget#realtimeFooter {background:#0A0A0B;}");
-    auto controls = new QHBoxLayout(footer);
-    controls->setContentsMargins(12, 10, 12, 10);
+    auto controls = new QHBoxLayout;
     controls->setSpacing(8);
     m_detect = button("开始采集", "toggleDetection", "primary");
-    m_detect->setIcon(icon("stop", Qt::white));
     m_record = button("录制 MP4", "toggleRecording");
     m_record->setToolTip("将当前摄像头画面保存为 MP4，并归档姿态数据");
     controls->addWidget(m_detect);
     controls->addWidget(m_record);
     auto source = m_source = new QComboBox;
     source->setObjectName("poseSampleSource");
-    source->setFixedHeight(30);
     source->setAccessibleName("视频来源");
     if (testMode) {
         source->addItem("参考图标注", -1);
@@ -145,14 +146,6 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     source->setCurrentIndex(source->findData(testMode ? -1 : -2));
     source->setAccessibleName("画面来源");
     controls->addWidget(source);
-    m_exercise = new QComboBox;
-    m_exercise->setObjectName("liveExercise");
-    m_exercise->setAccessibleName("训练动作");
-    m_exercise->setToolTip("开始采集前选择训练动作");
-    for (const auto exercise : {motion::Exercise::Squat, motion::Exercise::PushUp,
-                                motion::Exercise::LungeLeft, motion::Exercise::LungeRight})
-        m_exercise->addItem(motion::exerciseName(exercise), motion::exerciseId(exercise));
-    controls->addWidget(m_exercise);
     connect(m_exercise, &QComboBox::currentIndexChanged, this, [this] {
         m_state->exercise = motion::exerciseFromId(m_exercise->currentData().toString().toStdString());
         emit m_state->exerciseChanged();
@@ -161,14 +154,14 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     controls->addStretch();
     auto note = m_sourceNote = label(testMode ? "静态参考图" : "请选择视频来源并开始采集", true);
     note->setObjectName("realtimeSourceNote");
-    controls->addWidget(note);
+    note->setWordWrap(true);
     m_recordResult = new QLabel;
     m_recordResult->setObjectName("cameraRecordingResult");
+    m_recordResult->setWordWrap(true);
     connect(m_recordResult, &QLabel::linkActivated, this, [this](const QString &url) {
         emit openRecordingRequested(QUrl(url).toLocalFile());
     });
     m_recordResult->hide();
-    controls->addWidget(m_recordResult);
     camera = new CameraStream(this);
     connect(realtime, &RealtimeController::poseAccepted, this, [this](const core::PoseResult &pose) {
         if (!m_recordingCamera || m_captureSession.isEmpty()) return;
@@ -215,7 +208,7 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
         if (!m_pairing.isNull()) video->showCameraImage(m_pairing, true);
         note->setText(message);
     });
-    connect(source, &QComboBox::currentIndexChanged, this, [this, source, note, bar, hint] {
+    connect(source, &QComboBox::currentIndexChanged, this, [this, source, note] {
         if (source->currentData().toInt() == -5 && !m_openingVideoFile) {
             const auto file = QFileDialog::getOpenFileName(this, "选择待识别的视频", {}, "视频 (*.mp4 *.mov *.avi *.mkv)");
             if (file.isEmpty()) {
@@ -232,8 +225,6 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
         const bool live = m_sampleIndex < -1;
         if (m_sampleIndex == -5) findChild<QPushButton *>("videoFit")->setChecked(true);
         video->setCameraMode(live);
-        bar->setVisible(!live);
-        hint->setVisible(!live);
         m_cameraFrame = false;
         m_recordResult->setVisible(live && !m_recordResult->text().isEmpty());
         note->setText(live ? "等待开始采集" : "姿态样例");
@@ -245,10 +236,13 @@ RealtimePage::RealtimePage(AppState *s, DetectionController *controller,
     fit->setIcon(icon("expand"));
     fit->setToolTip("切换完整画面 / 填满裁剪");
     fit->setCheckable(true);
-    fit->setFixedWidth(32);
+    fit->setFixedWidth(34);
+    fit->setAccessibleName("切换完整画面或裁剪");
     connect(fit, &QPushButton::toggled, video, [this](bool v) { video->setCover(!v); });
     controls->addWidget(fit);
-    root->addWidget(footer);
+    preview->body->addLayout(controls);
+    preview->body->addWidget(note);
+    preview->body->addWidget(m_recordResult);
     connect(m_detect, &QPushButton::clicked, this, [this, controller] {
         if (m_sampleIndex < -1) toggleCamera();
         else controller->toggleDetection();
@@ -426,7 +420,6 @@ void RealtimePage::refresh() {
         ? QString("左侧朝向镜头。左肘≥%1° → ≤%2° → ≥%1°，周期至少0.5秒")
               .arg(motion::pushUpTopDeg).arg(motion::pushUpBottomDeg)
         : "完整深蹲：左膝≥160° → ≤120° → ≥160°，周期至少0.5秒");
-    m_hintCard->setVisible(!capture || live || pushUp || lunge);
     m_kneeProgress->setVisible(!capture || live);
     if (capture) {
         m_source->setEnabled(true);
@@ -437,6 +430,7 @@ void RealtimePage::refresh() {
         m_confidence->setText(QString::number(m_state->config.confidence, 'f', 2));
         video->setMirror(m_state->config.mirror);
         if (!live) {
+            m_hintTitle->setStyleSheet("color:#FFC487;font-weight:600;");
             m_hintText->setText("开始采集后显示动作阶段。");
             m_repCount->setText("累计次数：—");
             return;
@@ -489,8 +483,8 @@ void RealtimePage::refresh() {
         m_repCount->setText(QString("累计次数：%1").arg(qulonglong(r.completedReps)));
         const bool warning = r.code == motion::RealtimeHintCode::DataLost ||
                              r.code == motion::RealtimeHintCode::InvalidInput;
-        m_hintTitle->setStyleSheet(warning ? "color:#FFCF00;font-size:12px;font-weight:600;"
-                                          : "color:#00D776;font-size:12px;font-weight:600;");
+        m_hintTitle->setStyleSheet(warning ? "color:#FFC487;font-weight:600;"
+                                          : "color:#8FE0AD;font-weight:600;");
         if (!capture) m_sourceNote->setText(m_realtime->sourceName());
     }
     if (capture) return;

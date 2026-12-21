@@ -22,10 +22,10 @@ void applyTheme(QApplication &app) {
     if (f.open(QFile::ReadOnly))
         app.setStyleSheet(QString::fromUtf8(f.readAll()));
     QPalette pal;
-    pal.setColor(QPalette::Window, QColor("#000000"));
+    pal.setColor(QPalette::Window, QColor("#101215"));
     pal.setColor(QPalette::WindowText, Qt::white);
     pal.setColor(QPalette::Text, Qt::white);
-    pal.setColor(QPalette::Base, QColor("#121214"));
+    pal.setColor(QPalette::Base, QColor("#14171B"));
     pal.setColor(QPalette::Highlight, Orange);
     pal.setColor(QPalette::ButtonText, Qt::white);
     app.setPalette(pal);
@@ -53,7 +53,7 @@ QIcon icon(const QString &name, QColor color) {
         for (int i = 0; i < 3; i++) {
             int y = 5 + i * 5;
             p.drawLine(2, y, 18, y);
-            p.setBrush(QColor("#0A0A0B"));
+            p.setBrush(QColor("#14171B"));
             p.drawEllipse(QPointF(i == 1 ? 13 : 7, y), 2, 2);
         }
     } else if (name == "video") {

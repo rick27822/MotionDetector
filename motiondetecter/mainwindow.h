@@ -15,6 +15,7 @@ class MainWindow : public QMainWindow {
     Q_OBJECT
   public:
     explicit MainWindow(const QString &dataDirectory = {}, QWidget *parent = nullptr);
+    ~MainWindow() override;
     // Call on the GUI thread when the producer is ready. Capture the returned
     // token in the poseReady binding; old-generation callbacks are rejected.
     QString beginRealtimeInput(const QString &sourceName);

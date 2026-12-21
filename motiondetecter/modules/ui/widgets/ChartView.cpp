@@ -28,22 +28,22 @@ void ChartView::setSecondChannel(core::JointAngle c) {
     update();
 }
 QRectF ChartView::plotRect() const {
-    return QRectF(40, 28, qMax(1, width() - 55), qMax(1, qMin(height() - 65, 300)));
+    return QRectF(40, 20, qMax(1, width() - 58), qMax(1, height() - 54));
 }
 void ChartView::paintEvent(QPaintEvent *) {
     QPainter p(this);
     p.setRenderHint(QPainter::Antialiasing);
     QFont f = font();
-    f.setPixelSize(10);
+    f.setPixelSize(11);
     p.setFont(f);
     auto r = plotRect();
     const double ymin = 0, ymax = 180;
     auto y = [&](double v) { return r.bottom() - (v - ymin) / (ymax - ymin) * r.height(); };
     for (int i = 0; i < 5; i++) {
         double v = ymin + (ymax - ymin) * i / 4.;
-        p.setPen(QColor("#1B1B1E"));
+        p.setPen(QColor("#303640"));
         p.drawLine(QPointF(r.left(), y(v)), QPointF(r.right(), y(v)));
-        p.setPen(QColor("#71717A"));
+        p.setPen(Muted);
         p.drawText(QRectF(0, y(v) - 8, 30, 16), Qt::AlignRight | Qt::AlignVCenter,
                    QString::number(v, 'f', 0) + "°");
     }
@@ -61,9 +61,11 @@ void ChartView::paintEvent(QPaintEvent *) {
     auto x = [&](qint64 t) { return r.left() + double(t) / end * r.width(); };
     for (int i = 0; i < 4; i++) {
         qint64 t = end * i / 3;
-        p.setPen(QColor("#71717A"));
-        p.drawText(QRectF(x(t) - 18, r.bottom() + 12, 45, 18), Qt::AlignLeft,
-                   QString::number(t / 1000., 'f', i ? 1 : 0) + "s");
+        p.setPen(Muted);
+        const auto time = QString::number(t / 1000., 'f', i ? 1 : 0) + "s";
+        const auto offset = qBound(r.left(), x(t) - p.fontMetrics().horizontalAdvance(time) / 2.,
+                                   qMax(r.left(), width() - 4. - p.fontMetrics().horizontalAdvance(time)));
+        p.drawText(QPointF(offset, r.bottom() + 22), time);
     }
     p.save();
     p.setClipRect(r.adjusted(-1, -2, 1, 2));
@@ -92,7 +94,7 @@ void ChartView::paintEvent(QPaintEvent *) {
         }
         p.setPen(QPen(series == 0                           ? Cyan
                       : m_second == core::JointAngle::Trunk ? Orange
-                                                            : QColor("#77777D"),
+                                                            : SecondarySeries,
                       2, series == 0 ? Qt::SolidLine : Qt::DashLine));
         p.setBrush(Qt::NoBrush);
         p.drawPath(path);
@@ -116,9 +118,13 @@ void ChartView::paintEvent(QPaintEvent *) {
         p.setPen(QPen(Qt::white, 1.4));
         p.setBrush(Cyan);
         p.drawEllipse(pt, 4, 4);
+        p.restore();
+        const auto angle = QString::number(it->angle(m_first), 'f', 0) + "°";
+        const auto textWidth = p.fontMetrics().horizontalAdvance(angle);
         p.setPen(Qt::white);
-        p.drawText(pt + QPointF(9, -10),
-                   QString::number(it->angle(m_first), 'f', 0) + "°");
+        const auto offset = pt.x() + textWidth + 12 > width() ? -textWidth - 8 : 8;
+        p.drawText(pt + QPointF(offset, pt.y() >= r.top() + 18 ? -9 : 18), angle);
+        return;
     }
     p.restore();
 }

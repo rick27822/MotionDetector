@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package the Widgets-only app with just Cocoa/offscreen platform plugins.
+"""Package the desktop app with the Qt plugins it needs at runtime.
 
 This avoids deploying unrelated Qt PDF, QML and virtual keyboard plugins.
 The destination is replaced only with --replace, after a verified staging build.
@@ -40,11 +40,14 @@ for name in ['libqcocoa.dylib', 'libqoffscreen.dylib']:
 sqlite_plugin = staging / 'Contents/PlugIns/sqldrivers/libqsqlite.dylib'
 sqlite_plugin.parent.mkdir(parents=True, exist_ok=True)
 shutil.copy2(args.plugins / 'sqldrivers/libqsqlite.dylib', sqlite_plugin)
+tls_plugin = staging / 'Contents/PlugIns/tls/libqopensslbackend.dylib'
+tls_plugin.parent.mkdir(parents=True, exist_ok=True)
+shutil.copy2(args.plugins / 'tls/libqopensslbackend.dylib', tls_plugin)
 cmd = [shutil.which('macdeployqt') or '/opt/homebrew/bin/macdeployqt', str(staging),
        '-no-plugins', '-no-codesign', '-libpath=/opt/homebrew/lib',
        '-libpath=/opt/homebrew/opt/qt/lib']
 cmd += [f'-executable={plugins/name}' for name in ['libqcocoa.dylib', 'libqoffscreen.dylib']]
-cmd += [f'-executable={sqlite_plugin}']
+cmd += [f'-executable={sqlite_plugin}', f'-executable={tls_plugin}']
 if bundled_probe.is_file():
     cmd += [f'-executable={bundled_probe}']
 result = subprocess.run(cmd, capture_output=True, text=True)
